@@ -1,0 +1,188 @@
+"""Test gerbang, skor, kategori, tools, jurusan, dan tanda (PRD 5) dengan data buatan."""
+
+from datetime import date
+
+import pytest
+
+from screening.experience import ExperienceMonths
+from screening.schema import CvExtraction, load_criteria
+from screening.scoring import (
+    CAT_REVIEW,
+    FAIL,
+    PASS,
+    REJECT,
+    REVIEW,
+    SHORTLIST,
+    Gate,
+    MajorFit,
+    categorize,
+    experience_gate,
+    major_fit,
+    major_gate,
+    normalize_tools,
+    score_candidate,
+    tools_score,
+)
+
+CRITERIA = load_criteria("criteria/junior_architect.json")
+TODAY = date(2026, 12, 10)
+
+
+def months(relevan: int, sebagian: int = 0) -> ExperienceMonths:
+    return ExperienceMonths(relevan=relevan, sebagian=sebagian, total=relevan + sebagian)
+
+
+def edu(jurusan: str | None, status: str = "lulus") -> dict:
+    return {
+        "jenjang": "S1",
+        "jurusan": jurusan,
+        "institusi": None,
+        "tahun_mulai": None,
+        "tahun_selesai": None,
+        "status": status,
+        "kutipan": "kutipan",
+    }
+
+
+# ---------------------------------------------------------------- tools
+
+
+def test_tool_normalization_and_dedup() -> None:
+    raw = [
+        "Skechup", "Sketch Up", "3D SketchUp", "AUTOCAD", "Autodesk AutoCAD",
+        "Revit Architecture", "V-ray", "V-Ray Render", "Enscape 3D", "enscape", "Rhino",
+    ]  # fmt: skip
+    assert normalize_tools(raw, CRITERIA) == [
+        "SketchUp", "AutoCAD", "Revit", "V-Ray", "Enscape", "Rhino",
+    ]  # fmt: skip
+
+
+def test_tools_score_uses_weights_from_criteria() -> None:
+    assert tools_score(["AutoCAD", "SketchUp"], CRITERIA) == 60
+    assert tools_score(["AutoCAD", "SketchUp", "Revit", "Lumion"], CRITERIA) == 100
+    assert tools_score(["Lumion"], CRITERIA) == 0
+
+
+# ---------------------------------------------------------------- jurusan
+
+
+@pytest.mark.parametrize(
+    ("jurusan", "kelas", "skor"),
+    [
+        ("Arsitektur (Teknik)", "sesuai_penuh", 100),
+        ("Architectural Engineering", "sesuai_penuh", 100),
+        ("Desain Interior", "sesuai_penuh", 100),
+        ("Teknik Sipil", "terkait", 60),
+        ("Teknik Gambar Bangunan", "terkait", 60),
+        ("Landscape Design", "terkait", 60),
+        ("Desain Komunikasi Visual", "lainnya", 0),
+        ("Akuntansi", "lainnya", 0),
+    ],
+)
+def test_major_classification(jurusan: str, kelas: str, skor: float) -> None:
+    fit = major_fit(CvExtraction.model_validate({"education": [edu(jurusan)]}).education, CRITERIA)
+    assert (fit.kelas, fit.skor) == (kelas, skor)
+
+
+def test_best_major_wins_and_status_ignored() -> None:
+    data = CvExtraction.model_validate(
+        {"education": [edu("Teknik Gambar Bangunan"), edu("Architecture", "masih_kuliah")]}
+    )
+    assert major_fit(data.education, CRITERIA).skor == 100
+
+
+# ---------------------------------------------------------------- gerbang
+
+
+@pytest.mark.parametrize(
+    ("rel", "part", "status"),
+    [(24, 0, PASS), (23, 1, REVIEW), (0, 24, REVIEW), (23, 0, FAIL), (10, 13, FAIL)],
+)
+def test_experience_gate(rel: int, part: int, status: str) -> None:
+    assert experience_gate(months(rel, part), CRITERIA).status == status
+
+
+def test_major_gate_with_compensation() -> None:
+    other = MajorFit("lainnya", 0, "Akuntansi")
+    assert major_gate(other, months(47), CRITERIA).status == FAIL
+    assert major_gate(other, months(48), CRITERIA).status == REVIEW
+    related = MajorFit("terkait", 60, "Teknik Sipil")
+    assert major_gate(related, months(0), CRITERIA).status == PASS
+    assert major_gate(MajorFit(None, 0, None), months(0), CRITERIA).status == REVIEW
+
+
+# ---------------------------------------------------------------- kategori
+
+
+def gates(*statuses: str) -> dict[str, Gate]:
+    return {f"g{i}": Gate(s, "") for i, s in enumerate(statuses)}
+
+
+@pytest.mark.parametrize(
+    ("statuses", "total", "category"),
+    [
+        ((PASS, PASS), 70.0, SHORTLIST),
+        ((PASS, PASS), 69.9, CAT_REVIEW),
+        ((PASS, PASS), 50.0, CAT_REVIEW),
+        ((PASS, PASS), 49.9, REJECT),
+        ((PASS, REVIEW), 95.0, CAT_REVIEW),
+        ((PASS, FAIL), 95.0, REJECT),
+    ],
+)
+def test_category_boundaries(statuses: tuple[str, ...], total: float, category: str) -> None:
+    assert categorize(gates(*statuses), total, CRITERIA) == category
+
+
+# ---------------------------------------------------------------- gabungan dan tanda
+
+
+def candidate(**overrides) -> CvExtraction:
+    base = {
+        "education": [edu("Arsitektur", "perkiraan_lulus")],
+        "experiences": [
+            {
+                "jabatan": "Junior Architect",
+                "perusahaan": None,
+                "jenis": "freelance",
+                "mulai": "2021-03",
+                "selesai": "2021-09",
+                "deskripsi": "Renovasi rumah (2022). Desain salon (2021).",
+                "kutipan": "Junior Architect",
+            },
+            {
+                "jabatan": "Site Architect",
+                "perusahaan": "PT Bangun",
+                "jenis": "penuh_waktu",
+                "mulai": "2022-01",
+                "selesai": "present",
+                "deskripsi": "Supervisi pembangunan.",
+                "kutipan": "Site Architect",
+            },
+        ],
+        "tools": ["Autocad", "Skechup"],
+        "klaim_lama_pengalaman": {"tahun": 10, "kutipan": "10 years"},
+    }
+    return CvExtraction.model_validate({**base, **overrides})
+
+
+def test_score_candidate_components_and_flags() -> None:
+    comp = {"gambar_teknis": 2, "pemodelan_visualisasi": 1}
+    result = score_candidate(candidate(), ["sebagian", "relevan"], comp, CRITERIA, TODAY)
+    assert (result.months.relevan, result.months.sebagian) == (60, 7)
+    assert result.components["pengalaman"] == 100
+    assert result.components["kompetensi"] == 30
+    assert result.components["tools"] == 60
+    # 45 + 0.25*30 + 0.20*60 + 10 = 74.5
+    assert result.total == 74.5
+    assert result.category == SHORTLIST
+    joined = " | ".join(result.flags)
+    assert "perkiraan lulus" in joined
+    assert "di luar periode kerja" in joined and "2022" in joined
+    assert "klaim 10 tahun" in joined  # 120 vs 67 bulan
+    assert "Available join ASAP" in joined
+    assert "overqualified" not in joined  # 60 bulan bukan > 60
+
+
+def test_overqualified_flag() -> None:
+    result = score_candidate(candidate(), ["relevan", "relevan"], {}, CRITERIA, TODAY)
+    assert any("overqualified" in f for f in result.flags)  # 67 bulan relevan

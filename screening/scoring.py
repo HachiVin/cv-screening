@@ -1,4 +1,334 @@
-"""Gerbang, skor, kategori, dan tanda (dihitung oleh kode, bukan LLM).
+"""Gerbang, skor, kategori, alasan, dan tanda (PRD 5). Kode murni, tanpa LLM.
 
-Belum diimplementasikan (tahap berikutnya).
+Semua angka (bobot, ambang, kata kunci jurusan, bobot tools) dibaca dari file
+kriteria. LLM hanya menyumbang label relevansi dan nilai rubrik (assess.py).
 """
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+from dataclasses import asdict, dataclass, field
+from datetime import date
+from pathlib import Path
+
+from screening.experience import ExperienceMonths, LabeledJob, count_months
+from screening.schema import Criteria, CvExtraction, Education
+
+PASS, REVIEW, FAIL = "Lolos", "Perlu ditinjau", "Gugur"
+SHORTLIST, CAT_REVIEW, REJECT = "Shortlist", "Perlu ditinjau", "Tidak lolos"
+UNFINISHED_STATUS = {"masih_kuliah": "masih kuliah", "perkiraan_lulus": "perkiraan lulus"}
+YEAR_RE = re.compile(r"(?<!\d)(19[5-9]\d|20\d\d)(?!\d)")
+
+
+@dataclass
+class Gate:
+    """Hasil satu gerbang."""
+
+    status: str
+    alasan: str
+
+
+@dataclass
+class MajorFit:
+    """Kesesuaian jurusan terbaik dari semua pendidikan."""
+
+    kelas: str | None  # "sesuai_penuh", "terkait", "lainnya", atau None (tidak tertulis)
+    skor: float
+    jurusan: str | None
+
+
+@dataclass
+class ScoreResult:
+    """Hasil akhir satu kandidat."""
+
+    months: ExperienceMonths
+    effective_months: float
+    gates: dict[str, Gate]
+    components: dict[str, float]  # nilai 0-100 per komponen
+    total: float
+    category: str
+    reasons: list[str]
+    flags: list[str]
+    tools: list[str]
+    major: MajorFit
+    competencies: dict[str, int] = field(default_factory=dict)
+
+
+# ---------------------------------------------------------------- tools
+
+
+def tool_key(name: str) -> str:
+    """Kunci pembanding: huruf kecil, hanya huruf dan angka."""
+    return re.sub(r"[^a-z0-9]", "", name.lower())
+
+
+def canonical_tool(name: str, criteria: Criteria) -> str:
+    """Nama baku satu tool (Skechup -> SketchUp, Autodesk AutoCAD -> AutoCAD)."""
+    key = tool_key(name)
+    aliases = {**{k: v.alias for k, v in criteria.tools.items()}, **criteria.tools_lain_alias}
+    for canonical, names in aliases.items():
+        if key in {tool_key(a) for a in names}:
+            return canonical
+    for canonical in criteria.tools:  # mis. "Revit Architecture" memuat "revit"
+        if tool_key(canonical) in key:
+            return canonical
+    return name.strip()
+
+
+def normalize_tools(tools: list[str], criteria: Criteria) -> list[str]:
+    """Normalisasi dan hapus duplikat, urutan pertama dipertahankan."""
+    seen: dict[str, str] = {}
+    for tool in tools:
+        canonical = canonical_tool(tool, criteria)
+        seen.setdefault(tool_key(canonical), canonical)
+    return list(seen.values())
+
+
+def tools_score(tools: list[str], criteria: Criteria) -> float:
+    """Jumlah bobot tools lowongan yang disebut kandidat (maks. 100)."""
+    present = set(tools)
+    return min(sum(w.bobot for name, w in criteria.tools.items() if name in present), 100.0)
+
+
+# ---------------------------------------------------------------- jurusan
+
+
+def major_fit(education: list[Education], criteria: Criteria) -> MajorFit:
+    """Jurusan paling relevan dari semua pendidikan. Status kuliah tidak berpengaruh."""
+    best = MajorFit(None, criteria.jurusan.lainnya_skor, None)
+    for edu in education:
+        if not edu.jurusan:
+            continue
+        fit = _classify_major(edu.jurusan, criteria)
+        if best.kelas is None or fit.skor > best.skor:
+            best = fit
+    return best
+
+
+def _classify_major(major: str, criteria: Criteria) -> MajorFit:
+    text = major.lower()
+    for kelas in ("sesuai_penuh", "terkait"):
+        rule = getattr(criteria.jurusan, kelas)
+        if any(keyword in text for keyword in rule.kata_kunci):
+            return MajorFit(kelas, rule.skor, major)
+    return MajorFit("lainnya", criteria.jurusan.lainnya_skor, major)
+
+
+# ---------------------------------------------------------------- gerbang
+
+
+def experience_gate(months: ExperienceMonths, criteria: Criteria) -> Gate:
+    """Gerbang pengalaman design & build (PRD 5.1)."""
+    rule = criteria.gerbang["pengalaman"]
+    rel, part = months.relevan, months.sebagian
+    if rel >= rule["lolos_min_bulan_relevan"]:
+        return Gate(PASS, f"relevan {rel} bulan >= {rule['lolos_min_bulan_relevan']:.0f}")
+    if rel + part >= rule["tinjau_min_bulan_relevan_plus_sebagian"]:
+        return Gate(REVIEW, f"relevan {rel} bulan, relevan + sebagian {rel + part} bulan")
+    return Gate(FAIL, f"relevan {rel} + sebagian {part} bulan, di bawah ambang")
+
+
+def major_gate(fit: MajorFit, months: ExperienceMonths, criteria: Criteria) -> Gate:
+    """Gerbang jurusan, termasuk aturan kompensasi (PRD 5.1)."""
+    if fit.kelas in ("sesuai_penuh", "terkait"):
+        label = "sesuai" if fit.kelas == "sesuai_penuh" else "bidang terkait"
+        return Gate(PASS, f"jurusan {label}: {fit.jurusan}")
+    if fit.kelas is None:
+        return Gate(REVIEW, "jurusan tidak tertulis di CV (kasus ambigu, PRD 7)")
+    minimum = criteria.gerbang["kompensasi_jurusan"]["min_bulan_relevan"]
+    if months.relevan >= minimum:
+        return Gate(REVIEW, f"jurusan tidak terkait, kompensasi: relevan {months.relevan} bulan")
+    return Gate(FAIL, f"jurusan tidak terkait: {fit.jurusan}")
+
+
+# ---------------------------------------------------------------- skor
+
+
+def compute_components(
+    effective: float, competencies: dict[str, int], tools: list[str], fit: MajorFit,
+    criteria: Criteria,
+) -> dict[str, float]:  # fmt: skip
+    """Nilai 0-100 tiap komponen (PRD 5.2)."""
+    full = criteria.pengalaman["bulan_untuk_nilai_penuh"]
+    max_comp = criteria.nilai_kompetensi_maks * len(criteria.kompetensi)
+    return {
+        "pengalaman": min(effective / full, 1.0) * 100,
+        "kompetensi": sum(competencies.values()) / max_comp * 100,
+        "tools": tools_score(tools, criteria),
+        "pendidikan": fit.skor,
+    }
+
+
+def weighted_total(components: dict[str, float], criteria: Criteria) -> float:
+    """Skor total 0-100, dibulatkan 1 desimal."""
+    total = sum(components[name] * weight / 100 for name, weight in criteria.bobot.items())
+    return round(total, 1)
+
+
+def categorize(gates: dict[str, Gate], total: float, criteria: Criteria) -> str:
+    """Kategori (PRD 5.3)."""
+    statuses = [g.status for g in gates.values()]
+    if FAIL in statuses or total < criteria.kategori["tidak_lolos_di_bawah_skor"]:
+        return REJECT
+    if all(s == PASS for s in statuses) and total >= criteria.kategori["shortlist_min_skor"]:
+        return SHORTLIST
+    return CAT_REVIEW
+
+
+# ---------------------------------------------------------------- tanda
+
+
+def build_flags(
+    extraction: CvExtraction, months: ExperienceMonths, criteria: Criteria, today: date
+) -> list[str]:
+    """Tanda PRD 5.4 ditambah tanda tanggal proyek di luar periode kerja."""
+    rules = criteria.tanda
+    flags: list[str] = []
+    for edu in extraction.education:
+        if edu.status in UNFINISHED_STATUS:
+            flags.append(f"status pendidikan: {UNFINISHED_STATUS[edu.status]} ({edu.jurusan})")
+    if months.relevan > rules["overqualified_bulan_relevan_lebih_dari"]:
+        flags.append(f"kemungkinan overqualified: relevan {months.relevan} bulan")
+    claim = extraction.klaim_lama_pengalaman
+    if claim is not None:
+        gap = abs(claim.tahun * 12 - months.total)
+        if gap > rules["selisih_klaim_lebih_dari_bulan"]:
+            flags.append(
+                f"klaim {claim.tahun:g} tahun pengalaman tidak sesuai riwayat kerja "
+                f"({months.total} bulan, selisih {gap:.0f} bulan)"
+            )
+    flags.extend(project_date_flags(extraction, today))
+    flags.extend(rules["selalu"])
+    flags.append(
+        "konfirmasi soft skill saat wawancara: " + ", ".join(rules["soft_skill_konfirmasi"])
+    )
+    return flags
+
+
+def project_date_flags(extraction: CvExtraction, today: date) -> list[str]:
+    """Tahun di deskripsi pekerjaan yang berada di luar periode kerjanya."""
+    flags: list[str] = []
+    for i, exp in enumerate(extraction.experiences):
+        if not exp.deskripsi or not exp.mulai:
+            continue
+        start = int(exp.mulai[:4])
+        end = today.year if exp.selesai in (None, "present") else int(exp.selesai[:4])
+        outside = sorted(
+            {int(y) for y in YEAR_RE.findall(exp.deskripsi)} - set(range(start, end + 1))
+        )
+        if outside:
+            years = ", ".join(map(str, outside))
+            flags.append(
+                f"tanggal proyek di luar periode kerja: pekerjaan #{i} ({exp.jabatan}, "
+                f"{exp.mulai} s.d. {exp.selesai}) menyebut tahun {years}"
+            )
+    return flags
+
+
+# ---------------------------------------------------------------- gabungan
+
+
+def score_candidate(
+    extraction: CvExtraction, labels: list[str], competencies: dict[str, int],
+    criteria: Criteria, today: date,
+) -> ScoreResult:  # fmt: skip
+    """Hitung semua untuk satu kandidat. `labels[i]` = label pekerjaan ke-i."""
+    jobs = [
+        LabeledJob(f"#{i} {e.jabatan or '-'}", labels[i], e.mulai, e.selesai)
+        for i, e in enumerate(extraction.experiences)
+    ]
+    months = count_months(jobs, today)
+    effective = months.relevan + criteria.pengalaman["faktor_sebagian"] * months.sebagian
+    tools = normalize_tools(extraction.tools, criteria)
+    fit = major_fit(extraction.education, criteria)
+    gates = {
+        "jurusan": major_gate(fit, months, criteria),
+        "pengalaman": experience_gate(months, criteria),
+    }
+    components = compute_components(effective, competencies, tools, fit, criteria)
+    total = weighted_total(components, criteria)
+    category = categorize(gates, total, criteria)
+    reasons = build_reasons(gates, components, tools, criteria)
+    flags = build_flags(extraction, months, criteria, today) + months.notes
+    return ScoreResult(
+        months, effective, gates, components, total, category, reasons, flags, tools, fit,
+        competencies,
+    )  # fmt: skip
+
+
+def build_reasons(
+    gates: dict[str, Gate], components: dict[str, float], tools: list[str], criteria: Criteria
+) -> list[str]:
+    """2-3 alasan utama: kedua gerbang dan komponen yang paling banyak mengurangi skor."""
+    reasons = [f"gerbang {name}: {gate.status} ({gate.alasan})" for name, gate in gates.items()]
+    losses = {
+        name: (100 - value) * criteria.bobot[name] / 100 for name, value in components.items()
+    }
+    weakest = max(losses, key=lambda name: losses[name])
+    if losses[weakest] > 0:
+        detail = f"{components[weakest]:.0f}/100, kehilangan {losses[weakest]:.1f} poin"
+        if weakest == "tools":
+            missing = [t for t in criteria.tools if t not in tools]
+            detail += f"; tidak disebut: {', '.join(missing)}"
+        reasons.append(f"komponen terlemah {weakest}: {detail}")
+    return reasons
+
+
+# ---------------------------------------------------------------- CLI
+
+
+def _main() -> None:
+    """CLI: python -m screening.scoring CV.pdf ... (ekstraksi dan penilaian memakai cache)."""
+    from screening.config import load_settings
+    from screening.extract import GroqClient
+    from screening.schema import load_criteria
+
+    parser = argparse.ArgumentParser(description="Nilai CV terhadap lowongan.")
+    parser.add_argument("pdfs", nargs="+", type=Path)
+    parser.add_argument("--criteria", type=Path, default=Path("criteria/junior_architect.json"))
+    parser.add_argument("--out", type=Path, default=Path("data/samples/_scored"))
+    parser.add_argument("--force-assess", action="store_true")
+    args = parser.parse_args()
+    settings = load_settings()
+    criteria = load_criteria(args.criteria)
+
+    def factory() -> GroqClient:
+        return GroqClient(settings.groq_api_key, settings.llm_model)
+
+    args.out.mkdir(parents=True, exist_ok=True)
+    for pdf in args.pdfs:
+        _score_pdf(pdf, criteria, factory, args.out, args.force_assess)
+
+
+def _score_pdf(pdf: Path, criteria: Criteria, factory, out_dir: Path, force: bool) -> None:
+    """Baca, samarkan, ekstrak, nilai, dan simpan hasil satu CV."""
+    from screening.assess import DEFAULT_CACHE_DIR as ASSESS_DIR
+    from screening.assess import assess_with_cache
+    from screening.extract import DEFAULT_CACHE_DIR as EXTRACT_DIR
+    from screening.extract import extract_with_cache
+    from screening.pdf_reader import read_pdf
+    from screening.pii import mask_pii
+
+    today = date.today()
+    masked = mask_pii(read_pdf(pdf).text)
+    extraction = extract_with_cache(masked, EXTRACT_DIR / f"{pdf.stem}.json", factory).data
+    assessed = assess_with_cache(
+        masked, extraction, criteria, ASSESS_DIR / f"{pdf.stem}.json", factory, force
+    )
+    labels = [x.label for x in assessed.labels]
+    competencies = {c.id: c.nilai for c in assessed.competencies}
+    result = score_candidate(extraction, labels, competencies, criteria, today)
+    result.flags = assessed.flags + result.flags
+    out = {"cv": pdf.stem, "processed_on": today.isoformat(), **asdict(result)}
+    (out_dir / f"{pdf.stem}.json").write_text(
+        json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+    source = "cache" if assessed.from_cache else "LLM"
+    print(f"{pdf.name}: {result.category} {result.total} (penilaian: {source}, "
+          f"{assessed.total_tokens} token)")  # fmt: skip
+
+
+if __name__ == "__main__":
+    _main()

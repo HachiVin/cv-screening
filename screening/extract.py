@@ -179,6 +179,21 @@ def extract_cv(
     ensure_masked(masked)
     today = (processed_on or date.today()).isoformat()
     base = build_messages(masked.masked_text, today)
+    data, model, calls = call_validated(client, base, parse_response)
+    return ExtractionResult(
+        data, model, PROMPT_VERSION, text_hash(masked.masked_text), today,
+        calls, check_quotes(data, masked.masked_text),
+    )  # fmt: skip
+
+
+def call_validated[T](
+    client: LlmClient, base: list[dict[str, str]], parse: Callable[[str], T]
+) -> tuple[T, str, list[CallLog]]:
+    """Panggil LLM dan validasi jawabannya; ulangi maks. 2 kali dengan pesan error.
+
+    `parse` harus melempar ValueError berisi pesan yang bisa dibaca LLM.
+    Mengembalikan (hasil, model, catatan panggilan).
+    """
     messages = base
     calls: list[CallLog] = []
     last_error = ""
@@ -194,17 +209,14 @@ def extract_cv(
         try:
             if response.truncated:
                 raise ValueError("- (root): jawaban terpotong (batas token); kirim JSON ringkas")
-            data = parse_response(response.content)
+            result = parse(response.content)
         except ValueError as exc:
             last_error = call.error = str(exc)
             log.warning("percobaan %d tidak valid: %s", attempt, last_error[:200])
             messages = [*base, _retry_message(last_error)]
             continue
-        log.info("ekstraksi OK: %s, %d token, %.1f s", call.model, _tokens(call), call.seconds)
-        return ExtractionResult(
-            data, response.model, PROMPT_VERSION, text_hash(masked.masked_text), today,
-            calls, check_quotes(data, masked.masked_text),
-        )  # fmt: skip
+        log.info("LLM OK: %s, %d token, %.1f s", call.model, _tokens(call), call.seconds)
+        return result, response.model, calls
     raise ExtractionError(f"JSON tidak valid setelah {len(calls)} percobaan: {last_error[:500]}")
 
 

@@ -8,9 +8,17 @@ juga menjadi kunci JSON yang diminta dari LLM.
 from __future__ import annotations
 
 import re
-from typing import Literal
+from pathlib import Path
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, computed_field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    computed_field,
+    field_validator,
+    model_validator,
+)
 
 PRESENT = "present"
 _YEAR_MONTH = re.compile(r"^(\d{4})(?:-(\d{2}))?$")
@@ -105,3 +113,93 @@ class CvExtraction(_Strict):
     bahasa: list[str] = Field(default_factory=list)
     sertifikasi: list[str] = Field(default_factory=list)
     klaim_lama_pengalaman: ExperienceClaim | None = None
+
+
+# ---------------------------------------------------------------- penilaian (tahap 4)
+
+RelevanceLabel = Literal["relevan", "sebagian", "tidak"]
+
+
+class JobRelevance(_Strict):
+    """Label relevansi satu pekerjaan dari LLM (PRD 6.2)."""
+
+    index: int = Field(ge=0)
+    label: RelevanceLabel
+    alasan: str
+    kutipan: str = Field(min_length=3)
+
+
+class CompetencyRating(_Strict):
+    """Nilai rubrik satu kompetensi dari LLM (PRD 5.2)."""
+
+    id: str
+    nilai: Literal[0, 1, 2]
+    alasan: str
+    kutipan: str | None = None
+
+    @model_validator(mode="after")
+    def _quote_required(self) -> CompetencyRating:
+        if self.nilai > 0 and not (self.kutipan and self.kutipan.strip()):
+            raise ValueError("nilai > 0 wajib menyertakan kutipan")
+        return self
+
+
+class Assessment(_Strict):
+    """Jawaban LLM untuk penilaian: label tiap pekerjaan dan nilai tiap kompetensi."""
+
+    pekerjaan: list[JobRelevance]
+    kompetensi: list[CompetencyRating]
+
+
+# ---------------------------------------------------------------- kriteria lowongan
+
+
+class ToolWeight(_Strict):
+    bobot: float = Field(ge=0)
+    alias: list[str]
+
+
+class MajorClass(_Strict):
+    skor: float = Field(ge=0, le=100)
+    kata_kunci: list[str]
+
+
+class Majors(_Strict):
+    sesuai_penuh: MajorClass
+    terkait: MajorClass
+    lainnya_skor: float = Field(ge=0, le=100)
+
+
+class Competency(_Strict):
+    id: str
+    nama: str
+
+
+class Criteria(BaseModel):
+    """Kriteria lowongan dari criteria/*.json. Semua angka dibaca dari file, bukan kode."""
+
+    lowongan: str
+    tanggung_jawab: list[str]
+    relevansi: dict[RelevanceLabel, str]
+    gerbang: dict[str, dict[str, float]]
+    bobot: dict[Literal["pengalaman", "kompetensi", "tools", "pendidikan"], float]
+    pengalaman: dict[Literal["bulan_untuk_nilai_penuh", "faktor_sebagian"], float]
+    kompetensi: list[Competency]
+    rubrik: dict[str, str]
+    nilai_kompetensi_maks: int
+    tools: dict[str, ToolWeight]
+    tools_lain_alias: dict[str, list[str]]
+    jurusan: Majors
+    kategori: dict[Literal["shortlist_min_skor", "tidak_lolos_di_bawah_skor"], float]
+    tanda: dict[str, Any]
+
+    @model_validator(mode="after")
+    def _check_weights(self) -> Criteria:
+        if abs(sum(self.bobot.values()) - 100) > 1e-6:
+            raise ValueError("jumlah bobot komponen harus 100")
+        return self
+
+
+def load_criteria(path: str | Path) -> Criteria:
+    """Baca dan validasi file kriteria lowongan."""
+    return Criteria.model_validate_json(Path(path).read_text(encoding="utf-8"))

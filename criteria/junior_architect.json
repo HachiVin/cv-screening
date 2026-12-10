@@ -1,0 +1,83 @@
+{
+  "lowongan": "Junior Architect",
+  "sumber": "PRD bagian 5 dan 6; tanggung jawab dari data/samples/Vacancy Detail.pdf",
+  "tanggung_jawab": [
+    "To support in the creation and development of conceptual designs and ideas.",
+    "Plan, implement and monitor projects from beginning to end.",
+    "Creating work models and modelling for space.",
+    "Working with suppliers to source and procure specs of interior, materials for fittings, furniture, lighting, accessories and decorations.",
+    "Compiling finish timelines and working with project delivery services and facilities"
+  ],
+  "relevansi": {
+    "relevan": "design & build: terlibat dari desain sampai pembangunan atau supervisi pembangunan",
+    "sebagian": "drafting, visualisasi, atau desain tanpa keterlibatan pembangunan",
+    "tidak": "di luar keduanya"
+  },
+  "gerbang": {
+    "pengalaman": {
+      "lolos_min_bulan_relevan": 24,
+      "tinjau_min_bulan_relevan_plus_sebagian": 24
+    },
+    "kompensasi_jurusan": {
+      "min_bulan_relevan": 48
+    }
+  },
+  "bobot": {
+    "pengalaman": 45,
+    "kompetensi": 25,
+    "tools": 20,
+    "pendidikan": 10
+  },
+  "pengalaman": {
+    "bulan_untuk_nilai_penuh": 48,
+    "faktor_sebagian": 0.5
+  },
+  "kompetensi": [
+    {"id": "gambar_teknis", "nama": "Gambar teknis"},
+    {"id": "pemodelan_visualisasi", "nama": "Pemodelan/visualisasi"},
+    {"id": "perencanaan_monitoring_proyek", "nama": "Perencanaan dan monitoring proyek dari awal sampai akhir"},
+    {"id": "supplier_material", "nama": "Kerja dengan supplier/material"},
+    {"id": "building_code_regulasi", "nama": "Building code dan regulasi"}
+  ],
+  "rubrik": {
+    "0": "tidak ada bukti",
+    "1": "disebut tanpa contoh kerja",
+    "2": "ada contoh konkret dalam riwayat kerja"
+  },
+  "nilai_kompetensi_maks": 2,
+  "tools": {
+    "AutoCAD": {"bobot": 30, "alias": ["autocad", "auto cad", "autodesk autocad"]},
+    "SketchUp": {"bobot": 30, "alias": ["sketchup", "sketch up", "skechup", "sketcup", "3d sketchup", "google sketchup"]},
+    "Revit": {"bobot": 40, "alias": ["revit", "autodesk revit", "revit architecture"]}
+  },
+  "tools_lain_alias": {
+    "Enscape": ["enscape", "enscape 3d"],
+    "V-Ray": ["vray", "v-ray", "v ray", "v-ray render"],
+    "Lumion": ["lumion"],
+    "Twinmotion": ["twinmotion"],
+    "D5 Render": ["d5 render", "d5"],
+    "Adobe Photoshop": ["photoshop", "adobe photoshop"],
+    "Adobe Illustrator": ["illustrator", "adobe illustrator"]
+  },
+  "jurusan": {
+    "sesuai_penuh": {
+      "skor": 100,
+      "kata_kunci": ["arsitektur", "arsitek", "architecture", "architectural", "interior"]
+    },
+    "terkait": {
+      "skor": 60,
+      "kata_kunci": ["teknik sipil", "sipil", "civil", "bangunan", "building", "konstruksi", "construction", "lanskap", "landscape", "planologi", "urban planning", "perencanaan wilayah"]
+    },
+    "lainnya_skor": 0
+  },
+  "kategori": {
+    "shortlist_min_skor": 70,
+    "tidak_lolos_di_bawah_skor": 50
+  },
+  "tanda": {
+    "overqualified_bulan_relevan_lebih_dari": 60,
+    "selisih_klaim_lebih_dari_bulan": 24,
+    "selalu": ["Ketersediaan bergabung segera (Available join ASAP): konfirmasi saat wawancara"],
+    "soft_skill_konfirmasi": ["visionary", "creative", "resilient", "problem solver", "insightful", "learner", "communication", "interpersonal", "presentation"]
+  }
+}

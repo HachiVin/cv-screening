@@ -1,0 +1,152 @@
+"""Test penilaian LLM (label + rubrik) dengan respons palsu."""
+
+import json
+from dataclasses import replace
+
+import pytest
+
+from screening.assess import assess_cv, assess_with_cache
+from screening.extract import ExtractionError, LlmResponse, PiiLeakError
+from screening.pii import mask_pii
+from screening.schema import CvExtraction, load_criteria
+
+CRITERIA = load_criteria("criteria/junior_architect.json")
+IDS = [k.id for k in CRITERIA.kompetensi]
+
+CV = """Rina Kartika
+rina@gmail.com
+PENGALAMAN
+Site Architect di PT Bangun
+Jan 2022 - Saat ini
+Creating shop drawings and supervising construction on site.
+Drafter di Studio Satu
+2020 - 2021
+KEAHLIAN
+AutoCAD, SketchUp
+"""
+
+EXTRACTION = CvExtraction.model_validate(
+    {
+        "education": [],
+        "experiences": [
+            {
+                "jabatan": "Site Architect", "perusahaan": "PT Bangun", "jenis": "tidak_diketahui",
+                "mulai": "2022-01", "selesai": "present",
+                "deskripsi": "Creating shop drawings and supervising construction on site.",
+                "kutipan": "Site Architect di PT Bangun",
+            },
+            {
+                "jabatan": "Drafter", "perusahaan": "Studio Satu", "jenis": "tidak_diketahui",
+                "mulai": "2020", "selesai": "2021", "deskripsi": None,
+                "kutipan": "Drafter di Studio Satu",
+            },
+        ],
+        "tools": ["AutoCAD", "SketchUp"],
+    }
+)  # fmt: skip
+
+
+def answer(**changes) -> str:
+    competencies = [{"id": i, "nilai": 0, "alasan": "tidak ada", "kutipan": None} for i in IDS]
+    competencies[0] = {
+        "id": "gambar_teknis", "nilai": 2, "alasan": "contoh kerja",
+        "kutipan": "Creating shop drawings",
+    }  # fmt: skip
+    body = {
+        "pekerjaan": [
+            {"index": 0, "label": "relevan", "alasan": "supervisi",
+             "kutipan": "supervising construction"},
+            {"index": 1, "label": "sebagian", "alasan": "dari jabatan", "kutipan": "Drafter"},
+        ],
+        "kompetensi": competencies,
+    }  # fmt: skip
+    body.update(changes)
+    return json.dumps(body)
+
+
+class FakeClient:
+    def __init__(self, *contents: str) -> None:
+        self.contents = list(contents)
+        self.received: list[list[dict[str, str]]] = []
+
+    def complete(self, messages: list[dict[str, str]]) -> LlmResponse:
+        self.received.append(messages)
+        return LlmResponse(self.contents[len(self.received) - 1], "fake", 10, 10)
+
+
+@pytest.fixture
+def masked():
+    return mask_pii(CV)
+
+
+def test_labels_and_scores(masked) -> None:
+    result = assess_cv(masked, EXTRACTION, CRITERIA, FakeClient(answer()))
+    assert [x.label for x in result.labels] == ["relevan", "sebagian"]
+    scores = {c.id: c.nilai for c in result.competencies}
+    assert scores["gambar_teknis"] == 2
+    assert any("relevansi dari jabatan saja" in f for f in result.flags)
+
+
+def test_quote_not_found_cancels_competency(masked) -> None:
+    comps = json.loads(answer())["kompetensi"]
+    comps[0]["kutipan"] = "Led a team of 20 architects"
+    result = assess_cv(masked, EXTRACTION, CRITERIA, FakeClient(answer(kompetensi=comps)))
+    first = result.competencies[0]
+    assert (first.nilai_llm, first.nilai, first.dibatalkan) == (2, 0, True)
+    assert any("tidak ditemukan" in f and "gambar_teknis" in f for f in result.flags)
+
+
+def test_quote_matched_after_space_and_case_normalization(masked) -> None:
+    comps = json.loads(answer())["kompetensi"]
+    comps[0]["kutipan"] = "creating   SHOP drawings"
+    result = assess_cv(masked, EXTRACTION, CRITERIA, FakeClient(answer(kompetensi=comps)))
+    assert result.competencies[0].nilai == 2
+
+
+def test_missing_job_or_competency_is_retried(masked) -> None:
+    incomplete = answer(pekerjaan=json.loads(answer())["pekerjaan"][:1])
+    client = FakeClient(incomplete, answer())
+    result = assess_cv(masked, EXTRACTION, CRITERIA, client)
+    assert len(result.calls) == 2
+    assert "index 0..1" in client.received[1][-1]["content"]
+
+
+def test_positive_score_without_quote_is_invalid(masked) -> None:
+    comps = json.loads(answer())["kompetensi"]
+    comps[0]["kutipan"] = None
+    bad = answer(kompetensi=comps)
+    with pytest.raises(ExtractionError):
+        assess_cv(masked, EXTRACTION, CRITERIA, FakeClient(bad, bad, bad))
+
+
+def test_no_personal_data_or_education_sent(masked) -> None:
+    client = FakeClient(answer())
+    assess_cv(masked, EXTRACTION, CRITERIA, client)
+    sent = json.dumps(client.received[0])
+    assert "rina" not in sent.lower()
+    assert "education" not in client.received[0][1]["content"]
+
+
+def test_rejects_extraction_containing_name(masked) -> None:
+    leaked = EXTRACTION.model_copy(deep=True)
+    leaked.experiences[0].deskripsi = "Proyek bersama Rina Kartika"
+    client = FakeClient(answer())
+    with pytest.raises(PiiLeakError):
+        assess_cv(masked, leaked, CRITERIA, client)
+    assert client.received == []
+
+
+def test_cache(masked, tmp_path) -> None:
+    clients: list[FakeClient] = []
+
+    def factory() -> FakeClient:
+        clients.append(FakeClient(answer()))
+        return clients[-1]
+
+    path = tmp_path / "a.json"
+    first = assess_with_cache(masked, EXTRACTION, CRITERIA, path, factory)
+    second = assess_with_cache(masked, EXTRACTION, CRITERIA, path, factory)
+    assert second.from_cache and second.competencies == first.competencies
+    changed = replace(masked, masked_text=masked.masked_text + "\nTambahan")
+    assert not assess_with_cache(changed, EXTRACTION, CRITERIA, path, factory).from_cache
+    assert len(clients) == 2
