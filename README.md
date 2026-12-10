@@ -1,0 +1,286 @@
+# CV Screening Otomatis (Proof of Concept)
+
+Seleksi awal CV lamaran secara otomatis untuk HR. CV masuk lewat form atau
+folder, data pribadinya disamarkan, isinya diekstraksi LLM, lalu disaring dan
+dinilai oleh **kode**. Hasilnya tampil di dashboard dan dikirim ke grup
+DingTalk HR.
+
+- Kebutuhan dan aturan penilaian: [PRD.md](PRD.md)
+- Hasil pengukuran PoC: [EVALUASI.md](EVALUASI.md)
+- Workflow n8n: [n8n/README.md](n8n/README.md)
+
+## Masalah dan solusi
+
+**Masalah:** HR membaca setiap CV secara manual untuk menyaring kandidat. Ini
+lambat dan penilaiannya bisa tidak konsisten antar-CV (PRD 1).
+
+**Solusi:**
+
+- Satu pipeline untuk semua sumber CV.
+- LLM hanya membaca dan mengekstraksi isi CV, serta memberi label relevansi
+  pengalaman dengan kutipan bukti. Setiap kutipan dicek oleh kode, harus ada
+  di teks CV.
+- Gerbang, skor, ranking, dan kategori (Shortlist / Perlu ditinjau / Tidak
+  lolos) dihitung oleh kode Python, tidak pernah oleh LLM.
+- Kasus ambigu masuk Perlu ditinjau. Keputusan akhir tetap di tangan HR dan
+  tercatat beserta alasannya.
+
+## Arsitektur
+
+```mermaid
+flowchart LR
+    subgraph Intake
+        F[Form lamaran<br/>n8n Form Trigger]
+        D[Folder data/inbox/&lt;lowongan&gt;/<br/>simulasi ekspor JobStreet]
+    end
+    N[n8n<br/>:5679]
+    A[App FastAPI<br/>/ingest, dashboard<br/>:8200]
+    P[(PostgreSQL<br/>:5433<br/>data pribadi di skema terpisah)]
+    G[Groq LLM<br/>teks sudah disamarkan]
+    E[Embedding e5<br/>lokal, informasi saja]
+    T[DingTalk<br/>grup HR]
+    H[HR<br/>dashboard + CSV]
+
+    F --> N
+    D --> N
+    N -- "POST /ingest (X-API-Key)" --> A
+    N -- "POST /inbox/pindah" --> A
+    A <--> G
+    A <--> E
+    A <--> P
+    A -- notifikasi --> T
+    H --> A
+```
+
+## Alur pipeline
+
+```
+Form / Folder ─► n8n ─► POST /ingest
+  1 baca PDF (PyMuPDF, urutan per kolom)
+  2 samarkan data pribadi (regex + nama)      ─► data asli ke skema `pribadi`
+  3 ekstraksi terstruktur (LLM → Pydantic, kutipan dicek)
+  4 label relevansi + kompetensi (LLM, kutipan dicek)
+  5 hitung bulan, gerbang, skor, kategori, tanda (kode)
+  6 kemiripan embedding (informasi saja)
+  7 simpan + jejak setiap langkah (Postgres) ─► dashboard
+  8 notifikasi DingTalk (antrean latar; gagal kirim tidak menggagalkan /ingest)
+```
+
+Detail aturan ada di PRD:
+
+- gerbang dan bobot skor: bagian 5;
+- relevansi pengalaman: bagian 6;
+- data pribadi dan etika: bagian 7.
+
+## Teknologi
+
+Rinciannya di PRD 4. Semua layanan gratis; tidak ada layanan yang meminta
+metode pembayaran.
+
+| Bagian | Pilihan | Alasan singkat |
+| --- | --- | --- |
+| Baca PDF | PyMuPDF 1.25.5 | Teks per blok, bisa diurutkan per kolom. Versi dikunci sama di host dan Docker. |
+| LLM | Groq `openai/gpt-oss-20b` | Tier gratis, cepat, mendukung keluaran JSON. Keluarannya divalidasi Pydantic. |
+| Embedding | `intfloat/multilingual-e5-small` (CPU) | Lokal dan multibahasa. Hanya informasi (EVALUASI 4). |
+| API & dashboard | FastAPI + Jinja2 | Sederhana, tanpa framework JS. |
+| Database | PostgreSQL 17 | Jejak setiap langkah dan data pribadi di skema terpisah. |
+| Orkestrasi | n8n (self-hosted) | Form Trigger dan pemantauan folder tanpa kode tambahan. |
+| Notifikasi | DingTalk custom robot | Kanal HR. Pakai keamanan Additional Signature. |
+
+## Port
+
+Semua port hanya terbuka di `127.0.0.1`.
+
+| Port host | Layanan |
+| --- | --- |
+| 5433 | PostgreSQL |
+| 8200 | App: API `/ingest` dan dashboard |
+| 5679 | n8n: editor dan form `/form/lamaran-cv` |
+
+## Menjalankan dari nol
+
+Kebutuhan: Docker Desktop (dengan Compose) dan Python 3.12 (untuk test dan
+perintah di host).
+
+### 1. Konfigurasi
+
+```powershell
+copy .env.example .env
+```
+
+Isi `.env` sendiri. File ini ada di `.gitignore` dan tidak boleh di-commit.
+
+| Variabel | Isi |
+| --- | --- |
+| `GROQ_API_KEY`, `LLM_MODEL` | Kunci API Groq (console.groq.com) dan `openai/gpt-oss-20b` |
+| `POSTGRES_PASSWORD` | Kata sandi database bebas (wajib) |
+| `INGEST_API_KEY` | String acak panjang. Dipakai n8n sebagai header `X-API-Key`. |
+| `DATABASE_URL` | Hanya untuk perintah di host: `postgresql://cv:<sandi>@127.0.0.1:5433/cv_screening` |
+| `DINGTALK_WEBHOOK_URL`, `DINGTALK_SECRET` | Opsional, lihat langkah 5. Kosong = notifikasi dilewati. |
+| `DASHBOARD_URL` | Opsional. Alamat dashboard untuk tautan di notifikasi (bawaan `http://127.0.0.1:8200`). |
+| `PIPELINE_TIMEOUT`, `LLM_CACHE_DIR`, `INBOX_DIR` | Opsional, biarkan kosong |
+
+### 2. Jalankan layanan
+
+```powershell
+docker compose up -d --build
+```
+
+- Saat pertama kali dijalankan, app mengunduh model embedding ke volume
+  `hf_cache`, jadi start pertama bisa beberapa menit.
+- App memuat skema database dan semua `criteria/*.json` saat start.
+- Cek status: http://127.0.0.1:8200/health
+
+### 3. Siapkan n8n
+
+1. Buka http://127.0.0.1:5679 dan buat akun owner.
+2. Buat credential: *Overview → Create → Credential → Header Auth*.
+   - Name: `cv-screening-api`
+   - Header Name: `X-API-Key`
+   - Value: isi `INGEST_API_KEY`
+3. Import dan publish kedua workflow dari host:
+
+   ```powershell
+   python -m venv .venv
+   .venv\Scripts\pip install -r requirements-dev.txt
+   .venv\Scripts\python n8n/import_workflows.py
+   ```
+
+   Script ini menghubungkan credential berdasarkan namanya. File workflow di
+   repo tidak menyimpan ID credential maupun API key. Detailnya di
+   [n8n/README.md](n8n/README.md).
+
+### 4. Folder inbox
+
+```powershell
+mkdir data\inbox\junior_architect
+```
+
+### 5. DingTalk (opsional)
+
+1. Di grup DingTalk HR: *Settings → Bots → Add Robot → Custom*.
+2. Pilih keamanan **Additional Signature**, lalu salin secret (diawali `SEC`).
+3. Salin URL webhook (`https://oapi.dingtalk.com/robot/send?access_token=...`).
+4. Isi `DINGTALK_WEBHOOK_URL` dan `DINGTALK_SECRET` di `.env`, lalu jalankan
+   `docker compose up -d app`.
+
+Aturan notifikasi (PRD 2):
+
+- **Yang dikirim:** Shortlist, Perlu ditinjau, Tidak lolos yang bertanda
+  "gerbang di ambang batas", dan CV yang gagal diproses.
+- **Isi pesan:** tanpa email, telepon, alamat, atau tautan pribadi.
+- **Batas kirim:** maksimal 20 pesan per menit.
+- **Hasil kirim:** tercatat di jejak langkah kandidat.
+
+## Cara memakai
+
+- **Form lamaran:** http://127.0.0.1:5679/form/lamaran-cv
+  - Kandidat memilih lowongan, mengunggah satu PDF, dan mencentang persetujuan.
+  - Kandidat hanya melihat "CV sudah diterima", "CV ini sudah pernah dikirim",
+    atau pesan umum bila gagal. Skor dan kategori tidak pernah ditampilkan.
+- **Folder:** taruh PDF di `data/inbox/<id_lowongan>/`, misalnya
+  `data/inbox/junior_architect/`.
+  - n8n memeriksa folder tiap menit dan memproses berkas satu per satu.
+  - Berkas yang berhasil dipindah ke `diproses/`, yang gagal ke `gagal/`.
+  - Berkas di root `data/inbox/` atau di subfolder yang bukan id lowongan
+    tidak diproses.
+- **Dashboard:** http://127.0.0.1:8200
+  - Daftar kandidat dengan peringkat, filter, dan urutan.
+  - Detail: gerbang, rincian skor, label pekerjaan beserta kutipannya,
+    kompetensi, tanda, dan kemiripan embedding (informasi).
+  - HR bisa menyetujui, menolak, atau mengubah kategori. Nama peninjau dan
+    alasan wajib diisi, dan skor sistem tidak berubah.
+  - Kriteria lowongan (hanya baca): http://127.0.0.1:8200/kriteria
+- **Ekspor CSV:** http://127.0.0.1:8200/ekspor.csv. Berisi nama, tanpa kontak.
+
+## Menambah lowongan
+
+1. Tulis `criteria/<id_lowongan>.json` dengan struktur yang sama seperti
+   `criteria/junior_architect.json`.
+2. **Validasi kriteria dengan beberapa CV contoh** yang hasilnya sudah
+   diketahui HR, sebelum dipakai untuk kandidat sungguhan (lihat "Uji
+   kestabilan").
+3. Jalankan `docker compose restart app`, lalu buat folder
+   `data/inbox/<id_lowongan>/`.
+4. Untuk form: tambah pilihan lowongan di workflow, lalu import ulang.
+
+Langkah lengkapnya ada di [n8n/README.md](n8n/README.md#menambah-lowongan-baru).
+
+## Test, e2e, dan uji kestabilan
+
+```powershell
+.venv\Scripts\python -m pytest      # test otomatis; tidak butuh .env, Docker, atau Groq
+.venv\Scripts\ruff check .
+```
+
+**Uji end-to-end lewat API.** App harus berjalan. Perintah ini membaca
+`INGEST_API_KEY` dari `.env` tanpa mencetaknya.
+
+```powershell
+.venv\Scripts\python -m screening.e2e "data/samples/CV Sample 1.pdf" "data/samples/CV Sample 2.pdf"
+```
+
+Agar uji tidak memakai kuota Groq, jalankan app dalam mode cache LLM. App lalu
+memakai jawaban LLM yang tersimpan di `data/samples/_extracted_json` dan
+`_assessed_json`:
+
+```powershell
+$env:LLM_CACHE_DIR="data/samples"; docker compose up -d app   # mode cache
+Remove-Item Env:LLM_CACHE_DIR; docker compose up -d app        # kembali ke mode default
+```
+
+**Uji kestabilan.** Tahap penilaian dijalankan beberapa kali pada hasil
+ekstraksi yang sama:
+
+```powershell
+.venv\Scripts\python -m screening.stability "data/samples/CV Sample 1.pdf" --runs 3          # memanggil Groq
+.venv\Scripts\python -m screening.stability "data/samples/CV Sample 1.pdf" --summary-only     # hanya ringkas hasil tersimpan
+```
+
+Untuk lowongan lain, tambahkan `--criteria criteria/<id>.json --out data/samples/_validasi_<id>`.
+
+### Data contoh tidak disertakan
+
+CV contoh dan `Vacancy Detail.pdf` dari perusahaan **tidak ada di repo**,
+karena berisi data pribadi dan dokumen internal.
+
+- Untuk menjalankan e2e atau uji kestabilan, letakkan berkasnya di
+  `data/samples/` (sudah di `.gitignore`), misalnya
+  `data/samples/CV Sample 1.pdf` … `CV Sample 5.pdf`.
+- `Vacancy Detail.pdf` hanya rujukan. Kriterianya sudah ditulis tangan di
+  `criteria/junior_architect.json`.
+- Test otomatis memakai data rekaan dan tidak membutuhkan berkas ini.
+
+## Struktur folder
+
+```
+screening/          pipeline: pdf_reader, pii, extract, assess, experience,
+                    scoring, embed, notify, pipeline, db, config, e2e, stability
+app/                FastAPI: main (/ingest), inbox (/inbox/pindah), dashboard, views
+app/templates/      halaman dashboard (Jinja2)
+criteria/           kriteria lowongan (JSON)
+sql/schema.sql      skema database; data pribadi di skema `pribadi`
+n8n/workflows/      workflow Intake Form dan Intake Folder (tanpa kredensial)
+n8n/import_workflows.py
+tests/              test otomatis (data rekaan)
+data/samples/       CV contoh dan cache LLM (tidak di-commit)
+data/inbox/         folder intake (tidak di-commit)
+PRD.md, EVALUASI.md
+```
+
+## Keamanan dan data pribadi
+
+- **Kunci dan URL webhook** hanya ada di `.env`, yang tidak di-commit. Nilainya
+  tidak pernah dicetak atau ditulis ke log.
+- **Penyamaran:** teks yang dikirim ke LLM sudah disamarkan (nama, email, HP,
+  alamat, tanggal lahir), dan ada test untuk ini. Data asli disimpan di skema
+  `pribadi` dan hanya tampil di dashboard HR.
+- **Atribut yang tidak dinilai:** usia, jenis kelamin, agama, status
+  pernikahan, foto, dan nama kampus (PRD 7).
+- **Endpoint terlindung:** `/ingest` dan `/inbox/*` wajib memakai header
+  `X-API-Key`. `/inbox/pindah` hanya menerima nama berkas `.pdf` di dalam
+  `data/inbox/<id_lowongan>/` dan tujuan `diproses`/`gagal`. Path traversal
+  ditolak.
+- **Belum untuk produksi:** dashboard dan form hanya untuk penggunaan lokal dan
+  belum memiliki login. Jangan dibuka ke jaringan publik.
+- **Data contoh:** CV contoh tidak pernah di-commit.
