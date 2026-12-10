@@ -1,0 +1,1 @@
+-- Skema database. Belum diisi (tahap berikutnya).

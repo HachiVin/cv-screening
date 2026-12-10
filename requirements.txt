@@ -1,0 +1,3 @@
+# PyMuPDF dikunci di 1.25.5: versi 1.26 ke atas diblokir Smart App Control
+# di laptop pengembang (DLL _mupdf). Naikkan hanya bila sudah dicek di host.
+pymupdf==1.25.5

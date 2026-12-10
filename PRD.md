@@ -1,0 +1,156 @@
+# PRD — CV Screening Otomatis (Proof of Concept)
+
+Dokumen ini menentukan apa yang dibangun dan apa yang sengaja tidak. Konteks:
+technical test AI Specialist, Allure Industries. Waktu pengerjaan 3 hari.
+
+## 1. Masalah
+
+Seleksi CV dilakukan manual oleh HR: lambat, mahal, dan rentan bias. Volume
+rekrutmen sedang tinggi karena perusahaan tumbuh. Sistem ini mengotomatiskan
+seleksi awal sampai daftar kandidat siap wawancara, dengan intervensi manusia
+seminimal mungkin dan setiap keputusan bisa dijelaskan.
+
+## 2. Ruang lingkup PoC
+
+Masuk:
+- Intake CV dari dua sumber lewat n8n: form lamaran dan folder (simulasi ekspor
+  JobStreet). Satu pipeline untuk semua sumber.
+- Baca PDF, samarkan data pribadi, ekstraksi terstruktur, saring, nilai,
+  ranking, kategori, alasan, dan tanda konfirmasi.
+- Dashboard web (FastAPI + HTML) dan ekspor CSV.
+- Notifikasi ringkasan shortlist ke grup DingTalk HR (custom robot webhook).
+- Satu lowongan: Junior Architect (dari Vacancy Detail.pdf).
+
+Tidak masuk (disebut di presentasi sebagai pengembangan):
+- Intake dari email (sumber A) dan API resmi job portal.
+- Scraping job portal: sengaja ditolak (melanggar ketentuan portal, data
+  pribadi tanpa jalur resmi).
+- Login dan hak akses dashboard, deploy produksi, multi-lowongan paralel.
+
+## 3. Alur
+
+```
+Form / Folder ─► n8n ─► POST /ingest ─► 1 baca PDF ─► 2 samarkan data pribadi
+─► 3 ekstraksi (LLM) ─► 4 rapikan & hitung (kode) ─► 5 saring & nilai
+─► 6 ranking & kategori (kode) ─► 7 simpan & dashboard ─► 8 notifikasi DingTalk
+```
+
+Langkah 0, sekali per lowongan: kriteria lowongan disimpan sebagai data
+terstruktur (bagian 5). Di PoC ditulis tangan dan disetujui pengguna; LLM yang
+membuat draf kriteria dari deskripsi lowongan adalah pengembangan.
+
+## 4. Komponen
+
+| Tahap | Pilihan | Catatan |
+| --- | --- | --- |
+| Baca PDF | PyMuPDF, teks per blok diurutkan per kolom | OCR Tesseract hanya bila PDF tanpa teks |
+| Samarkan data pribadi | Regex (email, HP, tanggal lahir, alamat) + nama dari baris teratas, lalu nama dicari ulang di seluruh teks | Data asli di tabel terpisah |
+| Ekstraksi | Groq `openai/gpt-oss-20b`, output JSON divalidasi Pydantic | Teks yang dikirim sudah disamarkan |
+| Relevansi pengalaman | LLM memberi label per pekerjaan + kutipan bukti | Diperiksa silang dengan embedding (bagian 6.2) |
+| Embedding | `intfloat/multilingual-e5-small` | Prefix `query: ` / `passage: ` |
+| Penilaian kompetensi | LLM dengan rubrik, kutipan wajib ada di teks CV | Kutipan dicek oleh kode |
+| Gerbang, skor, kategori | Kode Python | Tidak pernah oleh LLM |
+| Penyimpanan | PostgreSQL | Jejak setiap langkah dicatat |
+| Orkestrasi | n8n self-hosted | Form Trigger + pemantau folder |
+| Notifikasi | DingTalk custom robot (webhook) | Cadangan: Telegram |
+
+Semua layanan gratis; tidak ada layanan yang meminta metode pembayaran.
+
+## 5. Kriteria lowongan: Junior Architect
+
+### 5.1 Syarat gugur (gerbang)
+
+| Gerbang | Lolos | Perlu ditinjau | Gugur |
+| --- | --- | --- | --- |
+| Jurusan | Arsitektur, desain interior, atau bidang terkait | — | Tidak terkait, kecuali kena aturan kompensasi |
+| Pengalaman design & build | Pengalaman berlabel `relevan` ≥ 24 bulan | `relevan` < 24 bulan tetapi `relevan` + `sebagian` ≥ 24 bulan | Total di bawah itu |
+
+Aturan kompensasi: jurusan tidak terkait tetapi pengalaman `relevan` ≥ 48
+bulan → Perlu ditinjau, bukan gugur.
+
+Status pendidikan (lulus, masih kuliah, perkiraan lulus) tidak memengaruhi
+gerbang maupun skor. Hanya menjadi tanda untuk dikonfirmasi saat wawancara.
+
+### 5.2 Skor 0–100
+
+| Komponen | Bobot | Cara hitung |
+| --- | --- | --- |
+| Pengalaman relevan | 45% | min(bulan_efektif / 48, 1) × 100; bulan_efektif = bulan `relevan` + 0,5 × bulan `sebagian` |
+| Kompetensi sesuai tanggung jawab | 25% | 5 kompetensi × nilai 0/1/2 dari rubrik, dibagi 10, × 100 |
+| Tools | 20% | AutoCAD 30, SketchUp 30, Revit 40 |
+| Kesesuaian pendidikan | 10% | Arsitektur/interior 100, bidang terkait 60, lainnya 0 |
+
+Lima kompetensi: gambar teknis; pemodelan/visualisasi; perencanaan dan
+monitoring proyek dari awal sampai akhir; kerja dengan supplier/material;
+building code dan regulasi.
+
+Rubrik per kompetensi: 0 = tidak ada bukti; 1 = disebut tanpa contoh kerja;
+2 = ada contoh konkret dalam riwayat kerja. Nilai > 0 wajib menyertakan
+kutipan yang ditemukan di teks CV (setelah normalisasi spasi dan huruf). Kutipan
+tidak ditemukan → nilai kompetensi itu menjadi 0 dan dicatat.
+
+Soft skill ("visionary", "creative", dst.) tidak dinilai dari CV; masuk daftar
+konfirmasi wawancara. "Available join ASAP" tidak bisa dinilai dari CV; selalu
+menjadi tanda konfirmasi.
+
+Bobot, ambang, dan daftar kompetensi disimpan per lowongan dan bisa diubah HR.
+
+### 5.3 Kategori
+
+- Shortlist: semua gerbang Lolos dan skor ≥ 70.
+- Tidak lolos: ada gerbang Gugur, atau skor < 50.
+- Perlu ditinjau: selain itu.
+
+Ambang 70/50 adalah usulan awal; dievaluasi terhadap ranking referensi.
+
+### 5.4 Tanda (tidak mengubah skor)
+
+- Status pendidikan belum selesai atau "perkiraan lulus".
+- Kemungkinan overqualified: pengalaman `relevan` > 60 bulan untuk posisi junior.
+- Klaim lama pengalaman tidak sesuai riwayat kerja: selisih > 24 bulan.
+- Ketersediaan bergabung segera: selalu dikonfirmasi.
+
+## 6. Aturan perhitungan
+
+### 6.1 Lama pengalaman
+- "Present", "Saat ini", dan sejenisnya dihitung sampai tanggal CV diproses.
+- Periode yang tumpang tindih digabung sebelum dijumlahkan, per label relevansi.
+- Bulan tanpa tanggal mulai atau selesai yang jelas tidak dihitung, dan dicatat.
+
+### 6.2 Relevansi pengalaman
+- LLM memberi label tiap pekerjaan: `relevan` (design & build: desain sampai
+  pembangunan atau supervisi), `sebagian` (drafting, visualisasi, atau desain
+  tanpa keterlibatan pembangunan), `tidak` (di luar keduanya), dengan kutipan.
+- Pemeriksaan silang: kemiripan embedding deskripsi kerja dengan tanggung jawab
+  lowongan. Label `relevan` dengan kemiripan di bawah ambang → tanda "label
+  relevansi perlu dicek". Ambang ditetapkan setelah melihat sebaran 5 CV.
+
+## 7. Data pribadi dan etika
+
+- Nama, email, HP, alamat, dan tanggal lahir disamarkan sebelum teks keluar ke
+  LLM. Data asli disimpan terpisah dan hanya tampil di dashboard HR.
+- Tidak dinilai: usia/tanggal lahir, jenis kelamin, agama, status pernikahan,
+  foto, dan nama kampus.
+- Kasus ambigu tidak diputuskan otomatis: masuk Perlu ditinjau.
+- HR bisa menyetujui, menolak, atau mengubah kategori; setiap keputusan HR
+  dicatat beserta alasannya.
+- CV contoh dari perusahaan tidak di-commit ke repo.
+
+## 8. Evaluasi
+
+- Ranking referensi (satu penilai, bukan HR):
+  1 Kandidat 1 (Shortlist), 2 Kandidat 4 (Shortlist), 3 Kandidat 2 (Shortlist),
+  4 Kandidat 3 (Perlu ditinjau), 5 Kandidat 5 (Tidak lolos).
+  Kandidat 1 dan Kandidat 4 sangat dekat; urutan keduanya boleh tertukar.
+- Diukur: kecocokan kategori per kandidat, kecocokan urutan, ketepatan
+  ekstraksi per kolom (diperiksa manual), jumlah kutipan yang gagal dicek,
+  waktu dan token per CV.
+- Dengan 5 CV, angka dilaporkan apa adanya dengan n, bukan sebagai akurasi umum.
+
+## 9. Keterbatasan yang diketahui
+
+- Groq free tier: batas token per menit dan per hari.
+- Regex bisa melewatkan nama yang muncul tanpa pola jelas.
+- Spasi rusak di PDF (mis. "JU NI OR") berasal dari file; ditangani di tahap LLM.
+- Folder sebagai simulasi ekspor JobStreet, bukan integrasi API resmi.
+- Ranking referensi dari satu penilai.
