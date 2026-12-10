@@ -65,6 +65,8 @@ Semua layanan gratis; tidak ada layanan yang meminta metode pembayaran.
 | Jurusan | Arsitektur, desain interior, atau bidang terkait | — | Tidak terkait, kecuali kena aturan kompensasi |
 | Pengalaman design & build | Pengalaman berlabel `relevan` ≥ 24 bulan | `relevan` < 24 bulan tetapi `relevan` + `sebagian` ≥ 24 bulan | Total di bawah itu |
 
+Bidang terkait: teknik sipil, bangunan (termasuk SMK Teknik Gambar Bangunan), konstruksi, lanskap, planologi. Desain umum (DKV, desain produk) tidak termasuk.
+
 Aturan kompensasi: jurusan tidak terkait tetapi pengalaman `relevan` ≥ 48
 bulan → Perlu ditinjau, bukan gugur.
 
@@ -114,7 +116,7 @@ Ambang 70/50 adalah usulan awal; dievaluasi terhadap ranking referensi.
 
 ### 6.1 Lama pengalaman
 - "Present", "Saat ini", dan sejenisnya dihitung sampai tanggal CV diproses.
-- Periode yang tumpang tindih digabung sebelum dijumlahkan, per label relevansi.
+- Periode yang tumpang tindih digabung sebelum dijumlahkan. Satu bulan kalender hanya dihitung sekali, mengikuti label tertinggi di bulan itu (relevan > sebagian > tidak).
 - Bulan tanpa tanggal mulai atau selesai yang jelas tidak dihitung, dan dicatat.
 
 ### 6.2 Relevansi pengalaman

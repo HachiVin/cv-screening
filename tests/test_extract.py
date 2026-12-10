@@ -261,3 +261,39 @@ def test_failed_generation_is_read_from_groq_error() -> None:
 
     assert extract.failed_generation(Fake()) == "{rusak"
     assert extract.failed_generation(Exception()) is None
+
+
+# ---------------------------------------------------------------- kutipan
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "increase in sales.",  # titik di akhir
+        "increase in sales;",
+        "increase in sales!?",
+        "...increase in sales",  # elipsis di awal
+        "… increase in sales …",  # elipsis unicode di awal dan akhir
+        "increase in sales...",
+        "Increase   IN sales.",  # spasi dan huruf (aturan lama, tetap berlaku)
+    ],
+)
+def test_quote_edge_punctuation_and_ellipsis_ignored(quote: str) -> None:
+    text = extract.normalize("Resulting in a significant increase in sales and client engagement.")
+    assert extract.quote_in_text(quote, text)
+
+
+@pytest.mark.parametrize(
+    "quote",
+    [
+        "increase in revenue.",  # isi berbeda
+        "increase ... sales",  # elipsis di tengah tidak dilonggarkan
+        "increase, in sales",  # tanda baca di tengah tidak dibuang
+        "a significant increase in sales and client engagement, too",
+        "...",  # hanya elipsis
+        "",
+    ],
+)
+def test_quote_middle_not_loosened(quote: str) -> None:
+    text = extract.normalize("Resulting in a significant increase in sales and client engagement.")
+    assert not extract.quote_in_text(quote, text)

@@ -150,3 +150,25 @@ def test_cache(masked, tmp_path) -> None:
     changed = replace(masked, masked_text=masked.masked_text + "\nTambahan")
     assert not assess_with_cache(changed, EXTRACTION, CRITERIA, path, factory).from_cache
     assert len(clients) == 2
+
+
+def test_quote_with_trailing_period_and_ellipsis_is_accepted(masked) -> None:
+    comps = json.loads(answer())["kompetensi"]
+    comps[0]["kutipan"] = "...Creating shop drawings and supervising construction."
+    result = assess_cv(masked, EXTRACTION, CRITERIA, FakeClient(answer(kompetensi=comps)))
+    assert (result.competencies[0].nilai, result.competencies[0].dibatalkan) == (2, False)
+
+
+def test_cached_answer_is_rechecked_with_current_rules(masked, tmp_path) -> None:
+    comps = json.loads(answer())["kompetensi"]
+    comps[0]["kutipan"] = "Led a team of 20 architects"
+    path = tmp_path / "a.json"
+    first = assess_with_cache(
+        masked, EXTRACTION, CRITERIA, path, lambda: FakeClient(answer(kompetensi=comps))
+    )
+    assert first.competencies[0].dibatalkan
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["answer"]["kompetensi"][0]["kutipan"] = "Creating shop drawings."
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    again = assess_with_cache(masked, EXTRACTION, CRITERIA, path, lambda: FakeClient())
+    assert again.from_cache and again.competencies[0].nilai == 2

@@ -274,13 +274,33 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+_EDGE_ELLIPSIS_START = re.compile(r"^(?:\.{3}|…)\s*")
+_EDGE_ELLIPSIS_END = re.compile(r"\s*(?:\.{3}|…)$")
+_TRAILING_PUNCT = re.compile(r"[.,;:!?]+$")
+
+
+def normalize_quote(quote: str) -> str:
+    """Normalisasi kutipan: seperti `normalize`, ditambah membuang elipsis (... / …) di
+    awal atau akhir dan tanda baca di akhir. Bagian tengah kutipan tidak dilonggarkan."""
+    text = _EDGE_ELLIPSIS_START.sub("", quote.strip())
+    text = _EDGE_ELLIPSIS_END.sub("", text)
+    text = _TRAILING_PUNCT.sub("", text.rstrip())
+    return normalize(text)
+
+
+def quote_in_text(quote: str | None, normalized_text: str) -> bool:
+    """Apakah kutipan ada di teks CV yang sudah dinormalisasi dengan `normalize`?"""
+    needle = normalize_quote(quote or "")
+    return bool(needle) and needle in normalized_text
+
+
 def check_quotes(data: CvExtraction, masked_text: str) -> list[str]:
     """Kutipan yang tidak ditemukan di teks CV (setelah normalisasi)."""
     haystack = normalize(masked_text)
     quotes = [e.kutipan for e in data.education] + [e.kutipan for e in data.experiences]
     if data.klaim_lama_pengalaman:
         quotes.append(data.klaim_lama_pengalaman.kutipan)
-    return [q for q in quotes if normalize(q) not in haystack]
+    return [q for q in quotes if not quote_in_text(q, haystack)]
 
 
 def text_hash(text: str) -> str:
@@ -317,12 +337,13 @@ def load_cached(path: Path, masked_text: str) -> ExtractionResult | None:
         return None
     if raw.get("prompt_version") != PROMPT_VERSION:
         return None
+    data = CvExtraction.model_validate(_drop_computed(raw["data"]))
+    # kutipan dicek ulang setiap kali dimuat, supaya perubahan aturan cek ikut berlaku
     return ExtractionResult(
-        data=CvExtraction.model_validate(_drop_computed(raw["data"])),
-        model=raw["model"], prompt_version=raw["prompt_version"],
+        data=data, model=raw["model"], prompt_version=raw["prompt_version"],
         text_sha256=raw["text_sha256"], processed_on=raw["processed_on"],
         calls=[CallLog(**c) for c in raw["calls"]],
-        quote_failures=raw["quote_failures"], from_cache=True,
+        quote_failures=check_quotes(data, masked_text), from_cache=True,
     )  # fmt: skip
 
 

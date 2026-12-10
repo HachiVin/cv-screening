@@ -27,9 +27,10 @@ from screening.extract import (
     call_validated,
     ensure_masked,
     normalize,
+    quote_in_text,
 )
 from screening.pii import EMAIL_RE, PHONE_RE, MaskResult, find_leaks
-from screening.schema import Assessment, Criteria, CvExtraction, JobRelevance
+from screening.schema import Assessment, CompetencyRating, Criteria, CvExtraction, JobRelevance
 
 PROMPT_VERSION = "assess-v1"
 DEFAULT_CACHE_DIR = Path("data/samples/_assessed_json")
@@ -93,6 +94,7 @@ class AssessmentResult:
     input_sha256: str
     calls: list[CallLog] = field(default_factory=list)
     from_cache: bool = False
+    answer: Assessment | None = None  # jawaban mentah LLM (sebelum cek kutipan)
 
     @property
     def total_tokens(self) -> int:
@@ -200,11 +202,22 @@ def assess_cv(
     messages = build_messages(payload, criteria)
     parse = make_parser(len(extraction.experiences), criteria)
     answer, model, calls = call_validated(client, messages, parse)
-    competencies, flags = verify_quotes(answer, masked.masked_text)
+    digest = input_hash(payload, criteria, masked.masked_text)
+    return finalize(answer, extraction, masked.masked_text, model, digest, calls)
+
+
+def finalize(
+    answer: Assessment, extraction: CvExtraction, masked_text: str, model: str, digest: str,
+    calls: list[CallLog], from_cache: bool = False,
+) -> AssessmentResult:  # fmt: skip
+    """Langkah kode setelah jawaban LLM: cek kutipan dan tanda. Selalu dijalankan ulang,
+    juga untuk jawaban dari cache, supaya perubahan aturan cek langsung berlaku."""
+    competencies, flags = verify_quotes(answer, masked_text)
     flags = title_only_flags(extraction) + flags
     labels = sorted(answer.pekerjaan, key=lambda p: p.index)
-    digest = input_hash(payload, criteria, masked.masked_text)
-    return AssessmentResult(labels, competencies, flags, model, PROMPT_VERSION, digest, calls)
+    return AssessmentResult(
+        labels, competencies, flags, model, PROMPT_VERSION, digest, calls, from_cache, answer
+    )
 
 
 def verify_quotes(answer: Assessment, masked_text: str) -> tuple[list[CompetencyResult], list[str]]:
@@ -213,7 +226,7 @@ def verify_quotes(answer: Assessment, masked_text: str) -> tuple[list[Competency
     flags: list[str] = []
     results: list[CompetencyResult] = []
     for rating in answer.kompetensi:
-        found = rating.nilai == 0 or normalize(rating.kutipan or "") in haystack
+        found = rating.nilai == 0 or quote_in_text(rating.kutipan, haystack)
         if not found:
             flags.append(f"kutipan kompetensi '{rating.id}' tidak ditemukan di CV, nilai menjadi 0")
         results.append(
@@ -227,7 +240,7 @@ def verify_quotes(answer: Assessment, masked_text: str) -> tuple[list[Competency
             )  # fmt: skip
         )
     for job in answer.pekerjaan:
-        if normalize(job.kutipan) not in haystack:
+        if not quote_in_text(job.kutipan, haystack):
             flags.append(f"kutipan label pekerjaan #{job.index} tidak ditemukan di CV")
     return results, flags
 
@@ -266,26 +279,33 @@ def assess_with_cache(
     if not force:
         cached = load_cached(cache_path, digest)
         if cached is not None:
-            return cached
+            answer, model, calls = cached
+            return finalize(answer, extraction, masked.masked_text, model, digest, calls, True)
     result = assess_cv(masked, extraction, criteria, client_factory())
     save_result(result, cache_path)
     return result
 
 
-def load_cached(path: Path, digest: str) -> AssessmentResult | None:
-    """Muat hasil cache bila masih cocok."""
+def load_cached(path: Path, digest: str) -> tuple[Assessment, str, list[CallLog]] | None:
+    """Muat jawaban mentah LLM dari cache bila masih cocok: (jawaban, model, panggilan)."""
     if not path.exists():
         return None
     raw = json.loads(path.read_text(encoding="utf-8"))
     if raw.get("input_sha256") != digest or raw.get("prompt_version") != PROMPT_VERSION:
         return None
-    return AssessmentResult(
-        labels=[JobRelevance.model_validate(x) for x in raw["labels"]],
-        competencies=[CompetencyResult(**x) for x in raw["competencies"]],
-        flags=raw["flags"], model=raw["model"], prompt_version=raw["prompt_version"],
-        input_sha256=raw["input_sha256"], calls=[CallLog(**c) for c in raw["calls"]],
-        from_cache=True,
-    )  # fmt: skip
+    if "answer" in raw:
+        answer = Assessment.model_validate(raw["answer"])
+    else:  # format cache lama: susun ulang dari nilai asli LLM
+        answer = Assessment(
+            pekerjaan=[JobRelevance.model_validate(x) for x in raw["labels"]],
+            kompetensi=[
+                CompetencyRating(
+                    id=c["id"], nilai=c["nilai_llm"], alasan=c["alasan"], kutipan=c["kutipan"]
+                )
+                for c in raw["competencies"]
+            ],
+        )
+    return answer, raw["model"], [CallLog(**c) for c in raw["calls"]]
 
 
 def save_result(result: AssessmentResult, path: Path) -> None:
@@ -300,5 +320,6 @@ def save_result(result: AssessmentResult, path: Path) -> None:
         "labels": [x.model_dump(mode="json") for x in result.labels],
         "competencies": [asdict(c) for c in result.competencies],
         "flags": result.flags,
+        "answer": result.answer.model_dump(mode="json") if result.answer else None,
     }
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
