@@ -17,6 +17,7 @@ from typing import Any, Protocol
 
 from screening.pipeline import PipelineResult, StepLog
 from screening.schema import Criteria
+from screening.scoring import SCORING_VERSION
 
 PERSONAL_TABLE = "pribadi.data_pribadi"
 RESULT_TABLES = (PERSONAL_TABLE, "ekstraksi", "penilaian", "skor")
@@ -80,6 +81,7 @@ def result_rows(nama_file: str, result: PipelineResult) -> dict[str, dict]:
             "bulan": {**asdict(s.months), "efektif": s.effective_months},
             "tanda": s.flags, "alasan": s.reasons,
             "tanggal_proses": result.processed_on.isoformat(),
+            "versi_penilaian": SCORING_VERSION,
         },
     }  # fmt: skip
 

@@ -7,6 +7,8 @@ DingTalk HR.
 
 - Kebutuhan dan aturan penilaian: [PRD.md](PRD.md)
 - Hasil pengukuran PoC: [EVALUASI.md](EVALUASI.md)
+- Hasil per versi penilaian (tanpa data pribadi): `evaluasi/hasil_vN.json`,
+  diekspor dengan `docker compose exec -T app python -m screening.results_export`
 - Workflow n8n: [n8n/README.md](n8n/README.md)
 
 ## Masalah dan solusi

@@ -17,6 +17,8 @@ from screening.experience import ExperienceMonths, LabeledJob, count_months
 from screening.schema import Criteria, CvExtraction, Education
 
 PASS, REVIEW, FAIL = "Lolos", "Perlu ditinjau", "Gugur"
+# Versi aturan penilaian; disimpan di skor.versi_penilaian. Naikkan bila cara hitung berubah.
+SCORING_VERSION = "v1"
 SHORTLIST, CAT_REVIEW, REJECT = "Shortlist", "Perlu ditinjau", "Tidak lolos"
 UNFINISHED_STATUS = {"masih_kuliah": "masih kuliah", "perkiraan_lulus": "perkiraan lulus"}
 YEAR_RE = re.compile(r"(?<!\d)(19[5-9]\d|20\d\d)(?!\d)")

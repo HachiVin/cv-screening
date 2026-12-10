@@ -195,6 +195,11 @@ Pertanyaan tidak mengubah skor atau kategori.
   ekstraksi per kolom (diperiksa manual), jumlah kutipan yang gagal dicek,
   waktu dan token per CV.
 - Dengan 5 CV, angka dilaporkan apa adanya dengan n, bukan sebagai akurasi umum.
+- Versi penilaian: setiap skor mencatat versi aturan hitungnya
+  (`skor.versi_penilaian`). Hasil tiap versi untuk Kandidat 1–5 disimpan di
+  `evaluasi/hasil_vN.json`: skor per komponen, total, kategori, status gerbang,
+  bulan per label, dan versi prompt. Tanpa nama, kontak, jabatan, perusahaan,
+  atau kutipan. v1 = aturan awal PRD ini.
 
 ## 9. Keterbatasan yang diketahui
 
