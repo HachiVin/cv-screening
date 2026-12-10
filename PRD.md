@@ -107,7 +107,10 @@ building code dan regulasi.
 Rubrik per kompetensi: 0 = tidak ada bukti; 1 = disebut tanpa contoh kerja;
 2 = ada contoh konkret dalam riwayat kerja. Nilai > 0 wajib menyertakan
 kutipan yang ditemukan di teks CV (setelah normalisasi spasi dan huruf). Kutipan
-tidak ditemukan → nilai kompetensi itu menjadi 0 dan dicatat.
+tidak ditemukan → nilai kompetensi itu menjadi 0 dan dicatat. Sejak prompt
+penilaian assess-v4, kutipan wajib disalin PERSIS dari CV dalam bahasa aslinya:
+tidak diterjemahkan, tidak diringkas, tidak ada kata yang dihilangkan atau
+ditambah. Prompt ekstraksi tidak berubah (extract-v3).
 
 Tools (sejak versi penilaian v2) dinilai dari bukti pemakaian, dihitung oleh
 kode dari teks CV yang sudah disamarkan, tanpa LLM. Bagian CV dikenali dari
@@ -209,7 +212,9 @@ Pertanyaan tidak mengubah skor atau kategori.
   (`skor.versi_penilaian`). Hasil tiap versi untuk Kandidat 1–5 disimpan di
   `evaluasi/hasil_vN.json`: skor per komponen, total, kategori, status gerbang,
   bulan per label, dan versi prompt. Tanpa nama, kontak, jabatan, perusahaan,
-  atau kutipan. v1 = aturan awal PRD ini.
+  atau kutipan. v1 = aturan awal PRD ini. `hasil_v2_tools.json` = v2 hanya
+  dengan perubahan tools (jawaban LLM v1 dari cache); `hasil_v2.json` = v2
+  dengan prompt penilaian assess-v4.
 
 ## 9. Keterbatasan yang diketahui
 

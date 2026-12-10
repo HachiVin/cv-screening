@@ -40,7 +40,8 @@ from screening.schema import (
     JobRelevance,
 )
 
-PROMPT_VERSION = "assess-v1"
+# v4: kutipan wajib disalin persis dalam bahasa asli CV (versi prompt sebelumnya: assess-v1).
+PROMPT_VERSION = "assess-v4"
 DEFAULT_CACHE_DIR = Path("data/samples/_assessed_json")
 TITLE_ONLY_FLAG = "relevansi dari jabatan saja"
 
@@ -65,9 +66,12 @@ Nilai 2 hanya bila ada contoh konkret di deskripsi pekerjaan. Nilai 1 bila hanya
 
 Aturan:
 1. Hanya berdasarkan data. Jangan menebak. Jangan menilai nama, kampus, usia, atau hal pribadi.
-2. kutipan: salin karakter demi karakter potongan pendek (maks. 15 kata) dari kolom jabatan,
-   deskripsi, tools, skills_lain, atau sertifikasi yang menjadi bukti. Jangan meringkas.
-   Untuk nilai 0 boleh null.
+2. kutipan: salin PERSIS, karakter demi karakter, potongan pendek (maks. 15 kata) dari kolom
+   jabatan, deskripsi, tools, skills_lain, atau sertifikasi yang menjadi bukti, dalam BAHASA
+   ASLINYA seperti tertulis di CV. Jangan menerjemahkan (teks berbahasa Inggris tetap bahasa
+   Inggris), jangan meringkas, jangan menghilangkan atau menambah kata, jangan mengubah ejaan.
+   Kutipan diperiksa ulang oleh kode; kutipan yang tidak persis ada di CV ditolak.
+   Untuk nilai 0 boleh null. Hanya alasan yang ditulis dalam bahasa Indonesia.
 3. alasan: satu kalimat singkat.
 4. Keluarkan hanya satu objek JSON dengan bentuk berikut, tanpa teks lain dan tanpa kunci lain:
 {{

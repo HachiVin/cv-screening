@@ -183,3 +183,20 @@ def test_cache_key_ignores_scoring_only_criteria() -> None:
     assert input_hash(payload, changed, "teks") == input_hash(payload, CRITERIA, "teks")
     renamed = CRITERIA.model_copy(update={"lowongan": "Senior Architect"})  # masuk prompt
     assert input_hash(payload, renamed, "teks") != input_hash(payload, CRITERIA, "teks")
+
+
+def test_prompt_v4_requires_verbatim_quotes_in_original_language(tmp_path) -> None:
+    """Prompt v4: kutipan persis dalam bahasa asli; cache versi lama tidak terpakai."""
+    import json as _json
+
+    from screening import extract
+    from screening.assess import PROMPT_VERSION, SYSTEM_PROMPT, load_cached
+
+    assert PROMPT_VERSION == "assess-v4" and extract.PROMPT_VERSION == "extract-v3"
+    rule = " ".join(SYSTEM_PROMPT.split())
+    for phrase in ("salin PERSIS", "BAHASA ASLINYA", "Jangan menerjemahkan", "jangan meringkas",
+                   "jangan menghilangkan atau menambah kata"):  # fmt: skip
+        assert phrase in rule
+    old = tmp_path / "cv.json"
+    old.write_text(_json.dumps({"input_sha256": "x", "prompt_version": "assess-v1"}), "utf-8")
+    assert load_cached(old, "x") is None
