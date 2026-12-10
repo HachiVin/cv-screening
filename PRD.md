@@ -18,7 +18,19 @@ Masuk:
 - Baca PDF, samarkan data pribadi, ekstraksi terstruktur, saring, nilai,
   ranking, kategori, alasan, dan tanda konfirmasi.
 - Dashboard web (FastAPI + HTML) dan ekspor CSV.
-- Notifikasi ringkasan shortlist ke grup DingTalk HR (custom robot webhook).
+- Notifikasi per kandidat ke grup DingTalk HR (custom robot webhook, keamanan
+  Additional Signature):
+  - Dikirim untuk Shortlist, Perlu ditinjau, Tidak lolos yang bertanda
+    "gerbang di ambang batas", dan CV yang gagal diproses. Tidak lolos biasa
+    tidak dikirim.
+  - Isi: nama, lowongan, kategori, skor, tanda (tanpa konfirmasi rutin), satu
+    alasan utama, dan tautan detail di dashboard. Tanpa email, telepon, alamat,
+    maupun tautan pribadi.
+  - Gagal diproses: maksimal 1 pesan per kandidat. Kegagalan karena kuota LLM
+    (429) hanya dinotifikasi bila percobaan terakhir dari n8n juga 429;
+    kegagalan lain (PDF rusak, timeout, error lain) langsung dinotifikasi.
+  - Kegagalan kirim tidak menggagalkan pemrosesan CV: dicoba ulang 1 kali,
+    hasilnya dicatat di jejak langkah. Maksimal 20 pesan per menit per robot.
 - Satu lowongan: Junior Architect (dari Vacancy Detail.pdf).
 
 Tidak masuk (disebut di presentasi sebagai pengembangan):

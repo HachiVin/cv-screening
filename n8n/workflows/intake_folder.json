@@ -150,7 +150,7 @@
       "parameters": {
         "mode": "runOnceForEachItem",
         "language": "javaScript",
-        "jsCode": "// Berkas yang sedang diproses (juga saat percobaan ulang 429, karena keluaran\n// HTTP Request tidak membawa berkas lagi).\nconst src = $('Satu per satu').item;\nconst file = (src.binary || {}).cv || null;\nreturn {\n  json: {\n    nama_file: src.json.nama_file,\n    lowongan_id: src.json.lowongan_id, // nama subfolder inbox\n    sumber: 'folder',\n    percobaan: $json.percobaan ?? 0,\n  },\n  binary: file ? { cv: file } : {},\n};\n"
+        "jsCode": "// Berkas yang sedang diproses (juga saat percobaan ulang 429, karena keluaran\n// HTTP Request tidak membawa berkas lagi).\nconst src = $('Satu per satu').item;\n// 1 kiriman + maks. 2 kali coba ulang karena 429. App hanya mengirim notifikasi\n// \"gagal\" untuk 429 bila percobaan === maks_percobaan.\nconst MAKS_PERCOBAAN = 3;\nconst ulang = $json.percobaan ?? 0; // 0 = kiriman pertama\nconst file = (src.binary || {}).cv || null;\nreturn {\n  json: {\n    nama_file: src.json.nama_file,\n    lowongan_id: src.json.lowongan_id, // nama subfolder inbox\n    sumber: 'folder',\n    percobaan: ulang + 1, // mulai 1, sama dengan form\n    maks_percobaan: MAKS_PERCOBAAN,\n  },\n  binary: file ? { cv: file } : {},\n};\n"
       }
     },
     {
@@ -187,6 +187,16 @@
               "value": "folder"
             },
             {
+              "parameterType": "formData",
+              "name": "percobaan",
+              "value": "={{ $json.percobaan }}"
+            },
+            {
+              "parameterType": "formData",
+              "name": "maks_percobaan",
+              "value": "={{ $json.maks_percobaan }}"
+            },
+            {
               "parameterType": "formBinaryData",
               "name": "file",
               "inputDataFieldName": "cv"
@@ -216,7 +226,7 @@
       "parameters": {
         "mode": "expression",
         "numberOutputs": 4,
-        "output": "={{ ($json.statusCode === 200 || ($json.statusCode === 409 && (($json.body || {}).detail || {}).status === 'selesai')) ? 0 : $json.statusCode === 409 ? 3 : ($json.statusCode === 429 && $('Siapkan berkas').item.json.percobaan < 2) ? 1 : 2 }}"
+        "output": "={{ ($json.statusCode === 200 || ($json.statusCode === 409 && (($json.body || {}).detail || {}).status === 'selesai')) ? 0 : $json.statusCode === 409 ? 3 : ($json.statusCode === 429 && $('Siapkan berkas').item.json.percobaan < $('Siapkan berkas').item.json.maks_percobaan) ? 1 : 2 }}"
       },
       "notes": "0 = berhasil atau sudah pernah diproses -> diproses/. 1 = 429, coba lagi (maks. 2 kali). 2 = gagal -> gagal/. 3 = 409 'diproses': run lain sedang memprosesnya -> biarkan di inbox."
     },
@@ -232,7 +242,7 @@
       "parameters": {
         "mode": "runOnceForEachItem",
         "language": "javaScript",
-        "jsCode": "const retryAfter = Number(($json.headers || {})['retry-after']) || 20;\nreturn {\n  json: {\n    percobaan: $('Siapkan berkas').item.json.percobaan + 1,\n    tunggu: Math.min(Math.max(retryAfter, 1), 60),\n  },\n};\n"
+        "jsCode": "const retryAfter = Number(($json.headers || {})['retry-after']) || 20;\nreturn {\n  json: {\n    percobaan: $('Siapkan berkas').item.json.percobaan, // jumlah percobaan yang sudah dilakukan\n    tunggu: Math.min(Math.max(retryAfter, 1), 60),\n  },\n};\n"
       }
     },
     {

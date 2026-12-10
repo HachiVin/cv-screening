@@ -284,4 +284,80 @@ def test_pipeline_failure_is_notified(ingest_with, dingtalk) -> None:
     [request] = dingtalk.requests
     text = request["body"]["markdown"]["text"]
     assert "Gagal diproses" in text and "berkas bukan PDF yang bisa dibaca" in text
-    assert repo.steps[1][-1].langkah == "notifikasi" and repo.steps[1][-1].status == "ok"
+    assert (repo.steps[1][-1].langkah, repo.steps[1][-1].status) == ("notifikasi_gagal", "ok")
+
+
+# ---------------------------------------------------------------- aturan gagal
+
+
+@pytest.fixture
+def quota_app(dingtalk):
+    """App dengan LLM yang selalu 429 (atau tidak, lewat flags) dan DingTalk palsu."""
+    repo, flags = MemoryRepo(), {"quota": True}
+    state = AppState(repo, KEY, lambda d: ScriptedClient(flags["quota"]), FakeEmbedder(), 60,
+                     notifier=notifier(dingtalk.url))  # fmt: skip
+    with TestClient(create_app(state)) as client:
+        yield client, repo, flags
+
+
+def notify_steps(repo: MemoryRepo, kandidat_id: int = 1) -> list[tuple[str, str]]:
+    return [(s.status, s.catatan) for s in repo.steps.get(kandidat_id, [])
+            if s.langkah == "notifikasi_gagal"]  # fmt: skip
+
+
+def test_429_notified_only_on_last_attempt(quota_app, dingtalk) -> None:
+    client, repo, _ = quota_app
+    pdf = make_pdf(CV)
+    for attempt in (1, 2):
+        assert post(client, pdf, percobaan=attempt, maks_percobaan=3).status_code == 429
+        client.app.state.notifications.drain()
+        assert dingtalk.requests == []
+    assert post(client, pdf, percobaan=3, maks_percobaan=3).status_code == 429
+    client.app.state.notifications.drain()
+    [request] = dingtalk.requests
+    assert "kuota LLM habis" in request["body"]["markdown"]["text"]
+    assert [status for status, _ in notify_steps(repo)] == ["dilewati", "dilewati", "ok"]
+    assert notify_steps(repo)[0][1].startswith("429 pada percobaan 1/3")
+
+
+def test_429_without_attempt_fields_counts_as_last(quota_app, dingtalk) -> None:
+    client, _, _ = quota_app
+    assert post(client, make_pdf(CV)).status_code == 429
+    client.app.state.notifications.drain()
+    assert len(dingtalk.requests) == 1
+
+
+def test_failure_notified_at_most_once_per_candidate(quota_app, dingtalk) -> None:
+    client, repo, _ = quota_app
+    pdf = make_pdf(CV)
+    for _ in range(3):  # 429 berulang, tiap kiriman dianggap percobaan terakhir
+        assert post(client, pdf).status_code == 429
+    client.app.state.notifications.drain()
+    assert len(dingtalk.requests) == 1
+    assert [status for status, _ in notify_steps(repo)] == ["ok", "dilewati", "dilewati"]
+    assert notify_steps(repo)[-1][1] == "sudah pernah dikirim"
+
+
+def test_broken_pdf_notified_immediately_even_on_first_attempt(quota_app, dingtalk) -> None:
+    client, _, _ = quota_app
+    response = post(client, b"%PDF-1.4 rusak", percobaan=1, maks_percobaan=3)
+    client.app.state.notifications.drain()
+    assert response.status_code == 422 and len(dingtalk.requests) == 1
+
+
+def test_success_after_notified_failure_is_still_notified(quota_app, dingtalk) -> None:
+    client, repo, flags = quota_app
+    pdf = make_pdf(CV)
+    assert post(client, pdf).status_code == 429
+    flags["quota"] = False
+    assert post(client, pdf).status_code == 200
+    client.app.state.notifications.drain()
+    titles = [r["body"]["markdown"]["title"] for r in dingtalk.requests]
+    assert len(titles) == 2 and "Gagal diproses" in titles[0] and "Rina Kartika" in titles[1]
+
+
+@pytest.mark.parametrize(("attempt", "maximum"), [(0, 3), (4, 3), (1, 11), (-1, 1)])
+def test_invalid_attempt_fields_rejected(quota_app, attempt: int, maximum: int) -> None:
+    client, repo, _ = quota_app
+    response = post(client, make_pdf(CV), percobaan=attempt, maks_percobaan=maximum)
+    assert response.status_code == 422 and repo.candidates == {}

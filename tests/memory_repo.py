@@ -69,6 +69,10 @@ class MemoryRepo:
     def save_steps(self, kandidat_id: int, steps: list[StepLog]) -> None:
         self.steps.setdefault(kandidat_id, []).extend(steps)
 
+    def failure_notified(self, kandidat_id: int) -> bool:
+        return any(s.langkah == "notifikasi_gagal" and s.status == "ok"
+                   for s in self.steps.get(kandidat_id, []))  # fmt: skip
+
     # ------------------------------------------------------------ dashboard
 
     def list_candidates(self) -> list[dict]:

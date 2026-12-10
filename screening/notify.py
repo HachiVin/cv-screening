@@ -2,6 +2,8 @@
 
 Yang dikirim: Shortlist, Perlu ditinjau, Tidak lolos bertanda "gerbang di ambang
 batas", dan kandidat yang gagal diproses. Tidak lolos biasa tidak dikirim.
+Notifikasi gagal maksimal 1 per kandidat (langkah `notifikasi_gagal` berstatus ok);
+untuk 429 hanya dikirim pada percobaan terakhir n8n (diputuskan di app/main.py).
 
 Isi pesan: nama, lowongan, kategori, skor, tanda (tanpa konfirmasi rutin), satu
 alasan utama, dan tautan detail dashboard. Tidak ada email, telepon, alamat, atau
@@ -35,6 +37,7 @@ from screening.scoring import CAT_REVIEW, REJECT, SHORTLIST, is_routine_flag
 log = logging.getLogger(__name__)
 
 STEP = "notifikasi"
+FAILURE_STEP = "notifikasi_gagal"
 BORDERLINE_MARKER = "gerbang di ambang batas"
 MAX_PER_MINUTE = 20  # batas DingTalk per robot
 ERR_TOO_FAST = 130101  # errcode DingTalk: "send too fast"
@@ -69,6 +72,11 @@ class Notice:
     skor: float | None
     tanda: list[str]
     alasan: str
+    gagal: bool = False  # True: CV gagal diproses
+
+    @property
+    def step(self) -> str:
+        return FAILURE_STEP if self.gagal else STEP
 
 
 # ---------------------------------------------------------------- pemilihan
@@ -104,7 +112,7 @@ def success_notice(
 def failure_notice(kandidat_id: int, nama_file: str, lowongan: str, alasan: str) -> Notice:
     """Notifikasi untuk CV yang gagal diproses (nama kandidat belum terbaca)."""
     return Notice(kandidat_id, f"(belum terbaca; berkas {nama_file or '-'})", lowongan,
-                  FAILED, None, [], alasan)  # fmt: skip
+                  FAILED, None, [], alasan, gagal=True)  # fmt: skip
 
 
 # ---------------------------------------------------------------- pesan
@@ -215,7 +223,7 @@ class DingTalkNotifier:
         if notice is None:
             return StepLog(STEP, "dilewati", 0.0, catatan="kategori tidak dinotifikasi")
         if not self.config.configured:
-            return StepLog(STEP, "dilewati", 0.0, catatan="tidak dikonfigurasi")
+            return StepLog(notice.step, "dilewati", 0.0, catatan="tidak dikonfigurasi")
         body = json.dumps(render_markdown(notice, self.config.dashboard_url)).encode()
         waited, error = 0.0, None
         for attempt in range(2):  # kirim + satu kali coba ulang
@@ -223,11 +231,11 @@ class DingTalkNotifier:
             error = self._attempt(body)
             if error is None:
                 note = "berhasil" if attempt == 0 else "berhasil setelah coba ulang"
-                return StepLog(STEP, "ok", time.monotonic() - start, jeda_429_detik=waited,
+                return StepLog(notice.step, "ok", time.monotonic() - start, jeda_429_detik=waited,
                                catatan=note)  # fmt: skip
             if attempt == 0:
                 self.sleep(60.0 if error == f"errcode {ERR_TOO_FAST}" else self.retry_delay)
-        return StepLog(STEP, "gagal", time.monotonic() - start, jeda_429_detik=waited,
+        return StepLog(notice.step, "gagal", time.monotonic() - start, jeda_429_detik=waited,
                        catatan=f"gagal: {error}")  # fmt: skip
 
     def _attempt(self, body: bytes) -> str | None:
@@ -254,12 +262,17 @@ class NotificationQueue:
 
     Satu worker: pesan terkirim berurutan dan batas per menit berlaku untuk semua.
     `record(kandidat_id, step)` menyimpan hasilnya ke jejak_langkah.
+    `failure_sent(kandidat_id)` True bila notifikasi gagal sudah pernah terkirim; dicek
+    di worker (bukan saat submit) supaya dua kiriman beruntun tetap 1 pesan.
     """
 
-    def __init__(self, notifier: DingTalkNotifier, record: Callable[[int, StepLog], None]):
+    def __init__(
+        self, notifier: DingTalkNotifier, record: Callable[[int, StepLog], None],
+        failure_sent: Callable[[int], bool] = lambda kandidat_id: False,
+    ) -> None:  # fmt: skip
         from concurrent.futures import ThreadPoolExecutor
 
-        self.notifier, self.record = notifier, record
+        self.notifier, self.record, self.failure_sent = notifier, record, failure_sent
         self._pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="dingtalk")
         self._pending: list = []
 
@@ -268,11 +281,24 @@ class NotificationQueue:
         self._pending = [f for f in self._pending if not f.done()]
         self._pending.append(self._pool.submit(self._run, kandidat_id, notice))
 
+    def skip(self, kandidat_id: int, step: str, catatan: str) -> None:
+        """Catat notifikasi yang sengaja tidak dikirim (urut bersama kiriman lain)."""
+        self._pending = [f for f in self._pending if not f.done()]
+        log_entry = StepLog(step, "dilewati", 0.0, catatan=catatan)
+        self._pending.append(self._pool.submit(self._record, kandidat_id, log_entry))
+
     def _run(self, kandidat_id: int, notice: Notice | None) -> None:
         try:
-            step = self.notifier.send(notice)
+            if notice is not None and notice.gagal and self.failure_sent(kandidat_id):
+                step = StepLog(FAILURE_STEP, "dilewati", 0.0, catatan="sudah pernah dikirim")
+            else:
+                step = self.notifier.send(notice)
         except Exception as exc:  # noqa: BLE001 - jaga-jaga; send() sendiri tidak melempar
-            step = StepLog(STEP, "gagal", 0.0, catatan=f"gagal: {type(exc).__name__}")
+            name = notice.step if notice is not None else STEP
+            step = StepLog(name, "gagal", 0.0, catatan=f"gagal: {type(exc).__name__}")
+        self._record(kandidat_id, step)
+
+    def _record(self, kandidat_id: int, step: StepLog) -> None:
         try:
             self.record(kandidat_id, step)
         except Exception as exc:  # noqa: BLE001

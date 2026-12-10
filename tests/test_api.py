@@ -119,7 +119,7 @@ def test_quota_error_returns_429_and_failed_candidate_can_be_retried(setup) -> N
     client.app.state.notifications.drain()
     failed = [s for s in repo.steps[1] if s.status == "gagal"]
     assert [s.langkah for s in failed] == ["ekstraksi"]
-    assert repo.steps[1][-1].langkah == "notifikasi"
+    assert repo.steps[1][-1].langkah == "notifikasi_gagal"
     flags["quota"] = False
     assert post(client, pdf).status_code == 200
     assert repo.candidates[1]["status"] == "selesai" and len(repo.candidates) == 1

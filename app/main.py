@@ -29,6 +29,7 @@ from screening.db import Repository
 from screening.embed import Embedder
 from screening.extract import DeadlineExceededError, LlmClient, QuotaExceededError
 from screening.notify import (
+    FAILURE_STEP,
     DingTalkConfig,
     DingTalkNotifier,
     NotificationQueue,
@@ -46,6 +47,7 @@ from screening.pipeline import (
 log = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
+MAX_ATTEMPTS = 10  # batas wajar untuk field percobaan/maks_percobaan dari n8n
 SOURCES = ("form", "folder")
 
 
@@ -72,7 +74,9 @@ def create_app(state: AppState | None = None) -> FastAPI:
     async def lifespan(app: FastAPI):
         app.state.deps = deps_ = state or _production_state()
         app.state.notifications = NotificationQueue(
-            deps_.notifier, lambda kandidat_id, step: deps_.repo.save_steps(kandidat_id, [step])
+            deps_.notifier,
+            lambda kandidat_id, step: deps_.repo.save_steps(kandidat_id, [step]),
+            deps_.repo.failure_notified,
         )
         yield
         app.state.notifications.drain(timeout=90)
@@ -135,11 +139,19 @@ def ingest(
     file: Annotated[UploadFile, File()],
     lowongan_id: Annotated[str, Form()],
     sumber: Annotated[str, Form()],
+    percobaan: Annotated[int, Form()] = 1,
+    maks_percobaan: Annotated[int, Form()] = 1,
 ) -> JSONResponse:
-    """Terima satu CV, jalankan seluruh pipeline, simpan, dan kembalikan hasilnya."""
+    """Terima satu CV, jalankan seluruh pipeline, simpan, dan kembalikan hasilnya.
+
+    `percobaan`/`maks_percobaan` (mulai 1) dikirim n8n saat mengulang karena 429.
+    Tanpa field ini, kiriman dianggap percobaan terakhir.
+    """
     state = deps(request)
     if sumber not in SOURCES:
         raise HTTPException(422, f"sumber harus salah satu dari {SOURCES}")
+    if not 1 <= percobaan <= maks_percobaan <= MAX_ATTEMPTS:
+        raise HTTPException(422, f"percobaan harus 1..maks_percobaan (maks. {MAX_ATTEMPTS})")
     data = file.file.read(MAX_FILE_BYTES + 1)
     if not data or len(data) > MAX_FILE_BYTES:
         raise HTTPException(422, "file kosong atau lebih dari 10 MB")
@@ -154,7 +166,8 @@ def ingest(
         Path(file.filename or "cv").stem, deadline=deadline,
     )  # fmt: skip
     queue: NotificationQueue = request.app.state.notifications
-    return _run_and_save(state, queue, kandidat_id, data, file.filename or "", ctx)
+    attempt = (percobaan, maks_percobaan)
+    return _run_and_save(state, queue, kandidat_id, data, file.filename or "", ctx, attempt)
 
 
 def _claim_candidate(repo: Repository, lowongan_id: str, sumber: str, digest: str) -> int:
@@ -179,16 +192,14 @@ def _claim_candidate(repo: Repository, lowongan_id: str, sumber: str, digest: st
 
 def _run_and_save(
     state: AppState, queue: NotificationQueue, kandidat_id: int, data: bytes, filename: str,
-    ctx: PipelineContext,
+    ctx: PipelineContext, attempt: tuple[int, int] = (1, 1),
 ) -> JSONResponse:  # fmt: skip
     rec, vacancy = StepRecorder(ctx.deadline), ctx.criteria.lowongan
     try:
         result = run_pipeline(data, ctx, rec)
     except Exception as exc:
         state.repo.save_failure(kandidat_id, f"{type(exc).__name__}: {exc}", rec.steps)
-        queue.submit(
-            kandidat_id, failure_notice(kandidat_id, filename, vacancy, _failure_reason(exc))
-        )
+        _notify_failure(queue, kandidat_id, filename, vacancy, exc, attempt)
         raise _http_error(exc, kandidat_id) from exc
     state.repo.save_success(kandidat_id, filename, result)
     state.repo.save_steps(kandidat_id, rec.steps)
@@ -201,6 +212,22 @@ def _run_and_save(
         "kandidat_id": kandidat_id, "kategori": score.category, "skor": score.total,
         "tanda": score.flags,
     })  # fmt: skip
+
+
+def _notify_failure(
+    queue: NotificationQueue, kandidat_id: int, filename: str, vacancy: str, exc: Exception,
+    attempt: tuple[int, int],
+) -> None:  # fmt: skip
+    """Notifikasi gagal: 429 hanya pada percobaan terakhir; selain itu langsung.
+
+    Batas 1 pesan per kandidat dicek di antrean (failure_notified).
+    """
+    current, maximum = attempt
+    if isinstance(exc, QuotaExceededError) and current < maximum:
+        note = f"429 pada percobaan {current}/{maximum}; notifikasi hanya di percobaan terakhir"
+        queue.skip(kandidat_id, FAILURE_STEP, note)
+        return
+    queue.submit(kandidat_id, failure_notice(kandidat_id, filename, vacancy, _failure_reason(exc)))
 
 
 def _failure_reason(exc: Exception) -> str:

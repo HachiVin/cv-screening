@@ -33,6 +33,7 @@ class Repository(Protocol):
     def save_success(self, kandidat_id: int, nama_file: str, result: PipelineResult) -> None: ...
     def save_failure(self, kandidat_id: int, error: str, steps: list[StepLog]) -> None: ...
     def save_steps(self, kandidat_id: int, steps: list[StepLog]) -> None: ...
+    def failure_notified(self, kandidat_id: int) -> bool: ...
     def ping(self) -> bool: ...
     def list_candidates(self) -> list[dict]: ...
     def get_candidate(self, kandidat_id: int) -> dict | None: ...
@@ -171,6 +172,16 @@ class PostgresRepository:
         """Simpan jejak langkah."""
         with self._connect() as conn:
             _insert_steps(conn, kandidat_id, steps)
+
+    def failure_notified(self, kandidat_id: int) -> bool:
+        """True bila notifikasi "gagal diproses" sudah pernah terkirim untuk kandidat ini."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM jejak_langkah WHERE kandidat_id = %s "
+                "AND langkah = 'notifikasi_gagal' AND status = 'ok' LIMIT 1",
+                (kandidat_id,),
+            ).fetchone()
+        return row is not None
 
     def save_success(self, kandidat_id: int, nama_file: str, result: PipelineResult) -> None:
         """Simpan semua hasil dalam satu transaksi."""

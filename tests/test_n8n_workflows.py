@@ -112,3 +112,21 @@ def test_folder_sorts_files_by_vacancy_subfolder() -> None:
     assert flow[1][0]["node"] == "Dilewati (lihat alasan)"
     prep = by_name["Siapkan berkas"]["parameters"]["jsCode"]
     assert "junior_architect" not in prep and "src.json.lowongan_id" in prep
+
+
+@pytest.mark.parametrize(("name", "prep"), [("intake_form.json", "Siapkan kiriman"),
+                                            ("intake_folder.json", "Siapkan berkas")])  # fmt: skip
+def test_workflows_send_attempt_number_for_429_notification(name: str, prep: str) -> None:
+    """App hanya menotifikasi 429 di percobaan terakhir; n8n wajib mengirim nomornya."""
+    workflow = load(name)
+    by_name = {n["name"]: n for n in workflow["nodes"]}
+    fields = {
+        p["name"]: p.get("value")
+        for p in by_name["Kirim ke /ingest"]["parameters"]["bodyParameters"]["parameters"]
+    }
+    assert fields["percobaan"] == "={{ $json.percobaan }}"
+    assert fields["maks_percobaan"] == "={{ $json.maks_percobaan }}"
+    code = by_name[prep]["parameters"]["jsCode"]
+    assert "const MAKS_PERCOBAAN = 3;" in code and "maks_percobaan: MAKS_PERCOBAAN" in code
+    retry = by_name["Hasil"]["parameters"]["output"]
+    assert f"$('{prep}').item.json.percobaan < $('{prep}').item.json.maks_percobaan" in retry
