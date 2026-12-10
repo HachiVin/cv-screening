@@ -16,6 +16,7 @@ from screening.experience import LabeledJob, count_months
 from screening.extract import normalize, quote_in_text
 from screening.interview import jobs_from_stored, suggest_questions
 from screening.scoring import CAT_REVIEW, REJECT, ROUTINE_FLAG_MARKERS, SHORTLIST
+from screening.tool_evidence import ABSENT, EVIDENCE_LABELS
 
 WIB = timezone(timedelta(hours=7), "WIB")
 CATEGORIES = (SHORTLIST, CAT_REVIEW, REJECT)
@@ -147,6 +148,7 @@ def detail_view(detail: dict) -> dict:
     view.update(
         nama=display_name((detail["pribadi"] or {}).get("nama")),
         komponen=component_rows(skor["komponen"], criteria.bobot),
+        tools=tool_rows(skor.get("bukti_tools") or {}, criteria),
         pekerjaan=job_rows(detail["ekstraksi"], detail["penilaian"], skor["tanggal_proses"]),
         kompetensi=competency_rows(detail["penilaian"]["kompetensi"], criteria),
         tanda=[(f, FLAG_LABELS[flag_kind(f)]) for f in skor["tanda"]],
@@ -164,6 +166,19 @@ def interview_questions(detail: dict) -> list[str]:
     jobs = jobs_from_stored(detail.get("ekstraksi"), detail.get("penilaian"))
     names = {k.id: k.nama for k in detail["kriteria"].kompetensi}
     return [q.teks for q in suggest_questions(detail["skor"]["tanda"], jobs, names)]
+
+
+def tool_rows(evidence: dict[str, str], criteria) -> list[dict]:
+    """Per tool lowongan: bobot, sumber bukti, dan nilai (bobot x faktor). Kosong untuk v1."""
+    if not evidence:
+        return []
+    factors = criteria.tools_faktor_bukti
+    return [
+        {"nama": name, "bobot": rule.bobot,
+         "bukti": EVIDENCE_LABELS[evidence.get(name, ABSENT)],
+         "nilai": rule.bobot * factors.get(evidence.get(name, ABSENT), 0.0)}
+        for name, rule in criteria.tools.items()
+    ]  # fmt: skip
 
 
 def component_rows(components: dict[str, float], weights: dict[str, float]) -> list[dict]:

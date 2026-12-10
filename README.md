@@ -200,6 +200,10 @@ Aturan notifikasi (PRD 2):
   - Pertanyaan wawancara dibuat dari template per jenis tanda
     (`screening/interview.py`), tanpa LLM, dan menyebut jabatan serta
     perusahaan terkait. Juga ada di kolom CSV `pertanyaan_wawancara`.
+  - Tools (versi penilaian v2) dinilai dari bukti pemakaian oleh kode, tanpa
+    LLM (`screening/tool_evidence.py`): 100% bila disebut di pengalaman
+    kerja/proyek, 50% bila hanya di daftar skill, 0 bila tidak disebut. Detail
+    kandidat menampilkan sumber bukti per tool.
   - Tanda "Pengalaman design & build belum terbukti di CV" muncul bila gerbang
     pengalaman Perlu ditinjau (relevan < 24 bulan, relevan + sebagian >= 24).
     Tidak mengubah skor atau kategori.
@@ -284,7 +288,7 @@ karena berisi data pribadi dan dokumen internal.
 
 ```
 screening/          pipeline: pdf_reader, docx_reader, pii, extract, assess, experience,
-                    scoring, interview, embed, notify, deletion, pipeline, db, config,
+                    scoring, tool_evidence, interview, embed, notify, deletion, pipeline, db, config,
                     e2e, stability
 app/                FastAPI: main (/ingest, /retensi/jalankan), inbox (/inbox/pindah),
                     auth (login), dashboard, views

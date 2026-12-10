@@ -1,0 +1,127 @@
+[
+  {
+    "kandidat": 1,
+    "versi_penilaian": "v2",
+    "prompt_penilaian": "assess-v1",
+    "prompt_ekstraksi": "extract-v3",
+    "komponen": {
+      "tools": 50.0,
+      "kompetensi": 60.0,
+      "pendidikan": 100.0,
+      "pengalaman": 100.0
+    },
+    "total": 80.0,
+    "kategori": "Perlu ditinjau",
+    "gerbang": {
+      "jurusan": "Lolos",
+      "pengalaman": "Perlu ditinjau"
+    },
+    "bulan": {
+      "relevan": 14,
+      "sebagian": 93,
+      "tidak": 0,
+      "total": 107,
+      "efektif": 60.5
+    }
+  },
+  {
+    "kandidat": 2,
+    "versi_penilaian": "v2",
+    "prompt_penilaian": "assess-v1",
+    "prompt_ekstraksi": "extract-v3",
+    "komponen": {
+      "tools": 60.0,
+      "kompetensi": 50.0,
+      "pendidikan": 100.0,
+      "pengalaman": 65.62
+    },
+    "total": 64.0,
+    "kategori": "Perlu ditinjau",
+    "gerbang": {
+      "jurusan": "Lolos",
+      "pengalaman": "Perlu ditinjau"
+    },
+    "bulan": {
+      "relevan": 0,
+      "sebagian": 63,
+      "tidak": 0,
+      "total": 63,
+      "efektif": 31.5
+    }
+  },
+  {
+    "kandidat": 3,
+    "versi_penilaian": "v2",
+    "prompt_penilaian": "assess-v1",
+    "prompt_ekstraksi": "extract-v3",
+    "komponen": {
+      "tools": 30.0,
+      "kompetensi": 50.0,
+      "pendidikan": 100.0,
+      "pengalaman": 53.12
+    },
+    "total": 52.4,
+    "kategori": "Perlu ditinjau",
+    "gerbang": {
+      "jurusan": "Lolos",
+      "pengalaman": "Perlu ditinjau"
+    },
+    "bulan": {
+      "relevan": 0,
+      "sebagian": 51,
+      "tidak": 0,
+      "total": 51,
+      "efektif": 25.5
+    }
+  },
+  {
+    "kandidat": 4,
+    "versi_penilaian": "v2",
+    "prompt_penilaian": "assess-v1",
+    "prompt_ekstraksi": "extract-v3",
+    "komponen": {
+      "tools": 50.0,
+      "kompetensi": 80.0,
+      "pendidikan": 100.0,
+      "pengalaman": 100.0
+    },
+    "total": 85.0,
+    "kategori": "Shortlist",
+    "gerbang": {
+      "jurusan": "Lolos",
+      "pengalaman": "Lolos"
+    },
+    "bulan": {
+      "relevan": 47,
+      "sebagian": 3,
+      "tidak": 0,
+      "total": 50,
+      "efektif": 48.5
+    }
+  },
+  {
+    "kandidat": 5,
+    "versi_penilaian": "v2",
+    "prompt_penilaian": "assess-v1",
+    "prompt_ekstraksi": "extract-v3",
+    "komponen": {
+      "tools": 30.0,
+      "kompetensi": 60.0,
+      "pendidikan": 100.0,
+      "pengalaman": 14.58
+    },
+    "total": 37.6,
+    "kategori": "Tidak lolos",
+    "gerbang": {
+      "jurusan": "Lolos",
+      "pengalaman": "Gugur"
+    },
+    "bulan": {
+      "relevan": 7,
+      "sebagian": 0,
+      "tidak": 62,
+      "total": 69,
+      "efektif": 7.0
+    }
+  }
+]

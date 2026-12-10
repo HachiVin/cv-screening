@@ -26,6 +26,11 @@ from screening.scoring import (
 
 CRITERIA = load_criteria("criteria/junior_architect.json")
 TODAY = date(2026, 12, 10)
+# Teks CV tersamar rekaan: AutoCAD dipakai di pengalaman kerja, Skechup hanya di keahlian.
+CV_TEXT = (
+    "[NAMA]\nPENGALAMAN KERJA\nDrafter di PT Rekaan\nMembuat gambar kerja dengan Autocad\n"
+    "KEAHLIAN\nSkechup"
+)
 
 
 def months(relevan: int, sebagian: int = 0) -> ExperienceMonths:
@@ -57,10 +62,13 @@ def test_tool_normalization_and_dedup() -> None:
     ]  # fmt: skip
 
 
-def test_tools_score_uses_weights_from_criteria() -> None:
-    assert tools_score(["AutoCAD", "SketchUp"], CRITERIA) == 60
-    assert tools_score(["AutoCAD", "SketchUp", "Revit", "Lumion"], CRITERIA) == 100
-    assert tools_score(["Lumion"], CRITERIA) == 0
+def test_tools_score_weights_times_evidence_factor() -> None:
+    # AutoCAD 30, SketchUp 30, Revit 40; pengalaman 100%, hanya skill 50%, tidak 0
+    full = {"AutoCAD": "pengalaman", "SketchUp": "pengalaman", "Revit": "pengalaman"}
+    assert tools_score(full, CRITERIA) == 100
+    assert tools_score({"AutoCAD": "pengalaman", "SketchUp": "skill"}, CRITERIA) == 45
+    assert tools_score({"AutoCAD": "skill", "SketchUp": "skill", "Revit": "skill"}, CRITERIA) == 50
+    assert tools_score({"AutoCAD": "tidak"}, CRITERIA) == 0 and tools_score({}, CRITERIA) == 0
 
 
 # ---------------------------------------------------------------- jurusan
@@ -167,13 +175,14 @@ def candidate(**overrides) -> CvExtraction:
 
 def test_score_candidate_components_and_flags() -> None:
     comp = {"gambar_teknis": 2, "pemodelan_visualisasi": 1}
-    result = score_candidate(candidate(), ["sebagian", "relevan"], comp, CRITERIA, TODAY)
+    result = score_candidate(candidate(), ["sebagian", "relevan"], comp, CRITERIA, TODAY, CV_TEXT)
     assert (result.months.relevan, result.months.sebagian) == (60, 7)
     assert result.components["pengalaman"] == 100
     assert result.components["kompetensi"] == 30
-    assert result.components["tools"] == 60
-    # 45 + 0.25*30 + 0.20*60 + 10 = 74.5
-    assert result.total == 74.5
+    assert result.tool_evidence == {"AutoCAD": "pengalaman", "SketchUp": "skill", "Revit": "tidak"}
+    assert result.components["tools"] == 45  # 30 + 30 x 50%
+    # 45 + 0.25*30 + 0.20*45 + 10 = 71.5
+    assert result.total == 71.5
     assert result.category == SHORTLIST
     joined = " | ".join(result.flags)
     assert "perkiraan lulus" in joined
@@ -184,7 +193,7 @@ def test_score_candidate_components_and_flags() -> None:
 
 
 def test_overqualified_flag() -> None:
-    result = score_candidate(candidate(), ["relevan", "relevan"], {}, CRITERIA, TODAY)
+    result = score_candidate(candidate(), ["relevan", "relevan"], {}, CRITERIA, TODAY, CV_TEXT)
     assert any("overqualified" in f for f in result.flags)  # 67 bulan relevan
 
 
@@ -215,7 +224,7 @@ def borderline(flags: list[str]) -> list[str]:
 
 
 def test_borderline_flag_for_borderline_case_keeps_category() -> None:
-    result = score_candidate(borderline_like(), ["tidak", "relevan"], {}, CRITERIA, TODAY)
+    result = score_candidate(borderline_like(), ["tidak", "relevan"], {}, CRITERIA, TODAY, CV_TEXT)
     assert result.gates["pengalaman"].status == FAIL
     assert result.category == REJECT
     [flag] = borderline(result.flags)
@@ -225,14 +234,16 @@ def test_borderline_flag_for_borderline_case_keeps_category() -> None:
 def test_no_borderline_flag_when_relabel_is_not_enough() -> None:
     # drafter hanya 6 bulan: 6 + 7 = 13 < 24, tetap Gugur
     result = score_candidate(
-        borderline_like(("2023-01", "2023-06")), ["tidak", "relevan"], {}, CRITERIA, TODAY
+        borderline_like(("2023-01", "2023-06")), ["tidak", "relevan"], {}, CRITERIA, TODAY, CV_TEXT
     )
     assert result.gates["pengalaman"].status == FAIL
     assert borderline(result.flags) == []
 
 
 def test_no_borderline_flag_when_gate_not_failed() -> None:
-    result = score_candidate(borderline_like(), ["sebagian", "relevan"], {}, CRITERIA, TODAY)
+    result = score_candidate(
+        borderline_like(), ["sebagian", "relevan"], {}, CRITERIA, TODAY, CV_TEXT
+    )
     assert result.gates["pengalaman"].status == REVIEW
     assert borderline(result.flags) == []
 
@@ -251,7 +262,7 @@ def test_inline_parens(major: str | None, expected: str | None) -> None:
 def test_no_double_parentheses_in_education_flag_and_major_gate() -> None:
     """'(Arsitektur (Teknik))' menjadi '(Arsitektur, Teknik)' di tanda dan alasan."""
     extraction = candidate(education=[edu("Arsitektur (Teknik)", "perkiraan_lulus")])
-    result = score_candidate(extraction, ["sebagian", "relevan"], {}, CRITERIA, TODAY)
+    result = score_candidate(extraction, ["sebagian", "relevan"], {}, CRITERIA, TODAY, CV_TEXT)
     assert "status pendidikan: perkiraan lulus (Arsitektur, Teknik)" in result.flags
     assert "gerbang jurusan: Lolos (jurusan sesuai: Arsitektur, Teknik)" in result.reasons
     assert not any("))" in text for text in [*result.flags, *result.reasons])

@@ -50,6 +50,7 @@
     "SketchUp": {"bobot": 30, "alias": ["sketchup", "sketch up", "skechup", "sketcup", "3d sketchup", "google sketchup"]},
     "Revit": {"bobot": 40, "alias": ["revit", "autodesk revit", "revit architecture"]}
   },
+  "tools_faktor_bukti": {"pengalaman": 1.0, "skill": 0.5},
   "tools_lain_alias": {
     "Enscape": ["enscape", "enscape 3d"],
     "V-Ray": ["vray", "v-ray", "v ray", "v-ray render"],

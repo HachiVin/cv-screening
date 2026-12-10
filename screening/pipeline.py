@@ -134,7 +134,7 @@ def run_pipeline(data: bytes, ctx: PipelineContext, rec: StepRecorder) -> Pipeli
     assessment = rec.run("penilaian", lambda: _assess(masked, extraction, ctx))
     rec.annotate_llm(assessment.calls, assessment.from_cache)
     similarities = _similarities(extraction, ctx, rec)
-    score = rec.run("skor", lambda: _score(extraction, assessment, ctx))
+    score = rec.run("skor", lambda: _score(masked, extraction, assessment, ctx))
     return PipelineResult(pdf, masked, extraction, assessment, similarities, score, ctx.today)
 
 
@@ -186,10 +186,12 @@ def _similarities(
 
 
 def _score(
-    extraction: ExtractionResult, assessment: AssessmentResult, ctx: PipelineContext
-) -> ScoreResult:
+    masked: MaskResult, extraction: ExtractionResult, assessment: AssessmentResult,
+    ctx: PipelineContext,
+) -> ScoreResult:  # fmt: skip
     labels = [x.label for x in assessment.labels]
     competencies = {c.id: c.nilai for c in assessment.competencies}
-    result = score_candidate(extraction.data, labels, competencies, ctx.criteria, ctx.today)
+    result = score_candidate(extraction.data, labels, competencies, ctx.criteria, ctx.today,
+                             masked.masked_text)  # fmt: skip
     result.flags = assessment.flags + result.flags
     return result

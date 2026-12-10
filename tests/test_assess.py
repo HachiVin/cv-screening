@@ -172,3 +172,14 @@ def test_cached_answer_is_rechecked_with_current_rules(masked, tmp_path) -> None
     path.write_text(json.dumps(raw), encoding="utf-8")
     again = assess_with_cache(masked, EXTRACTION, CRITERIA, path, lambda: FakeClient())
     assert again.from_cache and again.competencies[0].nilai == 2
+
+
+def test_cache_key_ignores_scoring_only_criteria() -> None:
+    """Mengubah aturan hitung (mis. faktor bukti tools) tidak boleh memicu panggilan LLM."""
+    from screening.assess import input_hash
+
+    payload = {"pengalaman": []}
+    changed = CRITERIA.model_copy(update={"tools_faktor_bukti": {"pengalaman": 1.0, "skill": 0.1}})
+    assert input_hash(payload, changed, "teks") == input_hash(payload, CRITERIA, "teks")
+    renamed = CRITERIA.model_copy(update={"lowongan": "Senior Architect"})  # masuk prompt
+    assert input_hash(payload, renamed, "teks") != input_hash(payload, CRITERIA, "teks")

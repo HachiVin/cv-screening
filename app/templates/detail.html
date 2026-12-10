@@ -57,7 +57,19 @@
       <tr><td><strong>Total</strong></td><td></td><td></td><td class="num"><strong>{{ '%.1f' | format(skor.total) }}</strong></td></tr>
     </tbody>
   </table>
-  <p class="small muted">Bulan: relevan {{ skor.bulan.relevan }}, sebagian {{ skor.bulan.sebagian }}, tidak {{ skor.bulan.tidak }}, total {{ skor.bulan.total }} (tumpang tindih {{ skor.bulan.overlap }}, tidak pasti {{ skor.bulan.uncertain }}); bulan efektif {{ '%g' | format(skor.bulan.efektif) }}. Dihitung per {{ skor.tanggal_proses }}.</p>
+  <p class="small muted">Bulan: relevan {{ skor.bulan.relevan }}, sebagian {{ skor.bulan.sebagian }}, tidak {{ skor.bulan.tidak }}, total {{ skor.bulan.total }} (tumpang tindih {{ skor.bulan.overlap }}, tidak pasti {{ skor.bulan.uncertain }}); bulan efektif {{ '%g' | format(skor.bulan.efektif) }}. Dihitung per {{ skor.tanggal_proses }}, versi penilaian {{ skor.versi_penilaian or 'v1' }}.</p>
+  <h2 style="margin-top:16px">Tools</h2>
+  {% if tools %}
+  <table>
+    <thead><tr><th>Tool</th><th class="num">Bobot</th><th>Bukti</th><th class="num">Nilai</th></tr></thead>
+    <tbody>
+    {% for t in tools %}
+      <tr><td>{{ t.nama }}</td><td class="num">{{ '%g' | format(t.bobot) }}</td><td>{{ t.bukti }}</td><td class="num">{{ '%g' | format(t.nilai) }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted">Dihitung oleh kode dari teks CV tersamar: 100% bila dipakai di pengalaman kerja/proyek, 50% bila hanya di daftar skill, 0 bila tidak disebut.</p>
+  {% else %}<p class="muted">Bukti per tool belum tersedia (dihitung dengan versi penilaian v1).</p>{% endif %}
 </section>
 
 <section class="card">

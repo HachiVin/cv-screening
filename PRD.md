@@ -97,7 +97,7 @@ gerbang maupun skor. Hanya menjadi tanda untuk dikonfirmasi saat wawancara.
 | --- | --- | --- |
 | Pengalaman relevan | 45% | min(bulan_efektif / 48, 1) × 100; bulan_efektif = bulan `relevan` + 0,5 × bulan `sebagian` |
 | Kompetensi sesuai tanggung jawab | 25% | 5 kompetensi × nilai 0/1/2 dari rubrik, dibagi 10, × 100 |
-| Tools | 20% | AutoCAD 30, SketchUp 30, Revit 40 |
+| Tools | 20% | Per tool (AutoCAD 30, SketchUp 30, Revit 40): bobot × 100% bila disebut di pengalaman kerja/proyek, × 50% bila hanya di daftar skill, 0 bila tidak disebut (sejak v2) |
 | Kesesuaian pendidikan | 10% | Arsitektur/interior 100, bidang terkait 60, lainnya 0 |
 
 Lima kompetensi: gambar teknis; pemodelan/visualisasi; perencanaan dan
@@ -108,6 +108,16 @@ Rubrik per kompetensi: 0 = tidak ada bukti; 1 = disebut tanpa contoh kerja;
 2 = ada contoh konkret dalam riwayat kerja. Nilai > 0 wajib menyertakan
 kutipan yang ditemukan di teks CV (setelah normalisasi spasi dan huruf). Kutipan
 tidak ditemukan → nilai kompetensi itu menjadi 0 dan dicatat.
+
+Tools (sejak versi penilaian v2) dinilai dari bukti pemakaian, dihitung oleh
+kode dari teks CV yang sudah disamarkan, tanpa LLM. Bagian CV dikenali dari
+judul bagian (mis. Experience, Work Experience, Project, Pengalaman, Riwayat
+karier vs Skills, Keahlian, Profile, Education). Sebutan di bawah judul
+pengalaman kerja/proyek = "di pengalaman kerja"; di tempat lain (daftar skill,
+keahlian, profil/ringkasan, sebelum judul pertama) = "hanya di daftar skill".
+Variasi penulisan dinormalisasi (Sketch Up/SketchUp, Auto CAD/AutoCAD, Revit
+Architecture/Revit, dsb.). Dashboard menampilkan sumber bukti per tool.
+v1: tools bernilai penuh bila disebut di mana pun.
 
 Soft skill ("visionary", "creative", dst.) tidak dinilai dari CV; masuk daftar
 konfirmasi wawancara. "Available join ASAP" tidak bisa dinilai dari CV; selalu

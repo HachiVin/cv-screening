@@ -109,6 +109,8 @@ CREATE TABLE IF NOT EXISTS jejak_langkah (
 -- Versi aturan penilaian yang dipakai menghitung skor (screening.scoring.SCORING_VERSION).
 -- Baris yang sudah ada sebelum kolom ini dibuat dihitung dengan v1.
 ALTER TABLE skor ADD COLUMN IF NOT EXISTS versi_penilaian text NOT NULL DEFAULT 'v1';
+-- Sumber bukti per tool (v2): {"AutoCAD": "pengalaman" | "skill" | "tidak"}. Kosong untuk v1.
+ALTER TABLE skor ADD COLUMN IF NOT EXISTS bukti_tools jsonb NOT NULL DEFAULT '{}';
 
 CREATE INDEX IF NOT EXISTS jejak_langkah_kandidat ON jejak_langkah (kandidat_id);
 CREATE INDEX IF NOT EXISTS skor_kategori ON skor (kategori, total DESC);

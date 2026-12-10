@@ -189,6 +189,8 @@ class Criteria(BaseModel):
     nilai_kompetensi_maks: int
     tools: dict[str, ToolWeight]
     tools_lain_alias: dict[str, list[str]]
+    # Faktor bobot tool menurut sumber bukti (PRD 5.2); tidak disebut = 0.
+    tools_faktor_bukti: dict[Literal["pengalaman", "skill"], float]
     jurusan: Majors
     kategori: dict[Literal["shortlist_min_skor", "tidak_lolos_di_bawah_skor"], float]
     tanda: dict[str, Any]
@@ -204,6 +206,9 @@ class Criteria(BaseModel):
 
 
 DISPLAY_ONLY_FIELDS = {"bidang_terkait", "atribut_tidak_dinilai"}
+# Kolom kriteria yang hanya dipakai kode penilaian (tidak masuk prompt LLM). Tidak ikut
+# kunci cache penilaian, supaya mengubahnya tidak memicu panggilan LLM ulang.
+SCORING_ONLY_FIELDS = {"tools_faktor_bukti"}
 
 
 def load_criteria(path: str | Path) -> Criteria:

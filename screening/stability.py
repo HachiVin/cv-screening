@@ -49,7 +49,8 @@ def summarize(pdfs: list[Path], runs: int, out: Path, criteria: Criteria) -> Non
     for pdf in pdfs:
         masked = mask_pii(read_pdf(pdf).text)
         extraction = load_cached(DEFAULT_CACHE_DIR / f"{pdf.stem}.json", masked.masked_text)
-        rows = [_score_run(out / f"run{r}" / f"{pdf.stem}.json", extraction.data, criteria, today)
+        rows = [_score_run(out / f"run{r}" / f"{pdf.stem}.json", extraction.data, criteria, today,
+                           masked.masked_text)
                 for r in range(1, runs + 1)]  # fmt: skip
         present = [r for r in rows if r is not None]
         changed = [k for k in ("labels", "kompetensi", "total", "kategori")
@@ -59,13 +60,14 @@ def summarize(pdfs: list[Path], runs: int, out: Path, criteria: Criteria) -> Non
             print(f"  run{run}: {row if row else '(belum ada)'}")
 
 
-def _score_run(path: Path, extraction: CvExtraction, criteria: Criteria, today: date):
+def _score_run(path: Path, extraction: CvExtraction, criteria: Criteria, today: date,
+               masked_text: str):  # fmt: skip
     if not path.exists():
         return None
     raw = json.loads(path.read_text(encoding="utf-8"))
     labels = [x["label"] for x in raw["labels"]]
     competencies = {c["id"]: c["nilai"] for c in raw["competencies"]}
-    result = score_candidate(extraction, labels, competencies, criteria, today)
+    result = score_candidate(extraction, labels, competencies, criteria, today, masked_text)
     cancelled = [c["id"] for c in raw["competencies"] if c["dibatalkan"]]
     return {
         "labels": labels,

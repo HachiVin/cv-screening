@@ -81,7 +81,7 @@ def result_rows(nama_file: str, result: PipelineResult) -> dict[str, dict]:
             "bulan": {**asdict(s.months), "efektif": s.effective_months},
             "tanda": s.flags, "alasan": s.reasons,
             "tanggal_proses": result.processed_on.isoformat(),
-            "versi_penilaian": SCORING_VERSION,
+            "versi_penilaian": SCORING_VERSION, "bukti_tools": s.tool_evidence,
         },
     }  # fmt: skip
 

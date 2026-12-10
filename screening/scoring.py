@@ -15,10 +15,11 @@ from pathlib import Path
 
 from screening.experience import ExperienceMonths, LabeledJob, count_months
 from screening.schema import Criteria, CvExtraction, Education
+from screening.tool_evidence import ABSENT, EVIDENCE_LABELS, SKILL, tool_evidence
 
 PASS, REVIEW, FAIL = "Lolos", "Perlu ditinjau", "Gugur"
 # Versi aturan penilaian; disimpan di skor.versi_penilaian. Naikkan bila cara hitung berubah.
-SCORING_VERSION = "v1"
+SCORING_VERSION = "v2"  # v2: tools dinilai dari bukti pemakaian (PRD 5.2)
 SHORTLIST, CAT_REVIEW, REJECT = "Shortlist", "Perlu ditinjau", "Tidak lolos"
 UNFINISHED_STATUS = {"masih_kuliah": "masih kuliah", "perkiraan_lulus": "perkiraan lulus"}
 YEAR_RE = re.compile(r"(?<!\d)(19[5-9]\d|20\d\d)(?!\d)")
@@ -56,6 +57,7 @@ class ScoreResult:
     tools: list[str]
     major: MajorFit
     competencies: dict[str, int] = field(default_factory=dict)
+    tool_evidence: dict[str, str] = field(default_factory=dict)  # tool -> sumber bukti
 
 
 # ---------------------------------------------------------------- tools
@@ -88,10 +90,15 @@ def normalize_tools(tools: list[str], criteria: Criteria) -> list[str]:
     return list(seen.values())
 
 
-def tools_score(tools: list[str], criteria: Criteria) -> float:
-    """Jumlah bobot tools lowongan yang disebut kandidat (maks. 100)."""
-    present = set(tools)
-    return min(sum(w.bobot for name, w in criteria.tools.items() if name in present), 100.0)
+def tools_score(evidence: dict[str, str], criteria: Criteria) -> float:
+    """Bobot tool x faktor bukti: pengalaman kerja 100%, hanya daftar skill 50%,
+    tidak disebut 0 (PRD 5.2). Maks. 100."""
+    factors = criteria.tools_faktor_bukti
+    total = sum(
+        rule.bobot * factors.get(evidence.get(name, ABSENT), 0.0)
+        for name, rule in criteria.tools.items()
+    )
+    return min(total, 100.0)
 
 
 # ---------------------------------------------------------------- jurusan
@@ -157,7 +164,7 @@ def major_gate(fit: MajorFit, months: ExperienceMonths, criteria: Criteria) -> G
 
 
 def compute_components(
-    effective: float, competencies: dict[str, int], tools: list[str], fit: MajorFit,
+    effective: float, competencies: dict[str, int], evidence: dict[str, str], fit: MajorFit,
     criteria: Criteria,
 ) -> dict[str, float]:  # fmt: skip
     """Nilai 0-100 tiap komponen (PRD 5.2)."""
@@ -166,7 +173,7 @@ def compute_components(
     return {
         "pengalaman": min(effective / full, 1.0) * 100,
         "kompetensi": sum(competencies.values()) / max_comp * 100,
-        "tools": tools_score(tools, criteria),
+        "tools": tools_score(evidence, criteria),
         "pendidikan": fit.skor,
     }
 
@@ -254,9 +261,10 @@ def project_date_flags(extraction: CvExtraction, today: date) -> list[str]:
 
 def score_candidate(
     extraction: CvExtraction, labels: list[str], competencies: dict[str, int],
-    criteria: Criteria, today: date,
+    criteria: Criteria, today: date, masked_text: str,
 ) -> ScoreResult:  # fmt: skip
-    """Hitung semua untuk satu kandidat. `labels[i]` = label pekerjaan ke-i."""
+    """Hitung semua untuk satu kandidat. `labels[i]` = label pekerjaan ke-i.
+    `masked_text`: teks CV tersamar, untuk bukti pemakaian tools."""
     jobs = [
         LabeledJob(f"#{i} {e.jabatan or '-'}", labels[i], e.mulai, e.selesai)
         for i, e in enumerate(extraction.experiences)
@@ -264,21 +272,22 @@ def score_candidate(
     months = count_months(jobs, today)
     effective = months.relevan + criteria.pengalaman["faktor_sebagian"] * months.sebagian
     tools = normalize_tools(extraction.tools, criteria)
+    evidence = tool_evidence(masked_text, criteria)
     fit = major_fit(extraction.education, criteria)
     gates = {
         "jurusan": major_gate(fit, months, criteria),
         "pengalaman": experience_gate(months, criteria),
     }
-    components = compute_components(effective, competencies, tools, fit, criteria)
+    components = compute_components(effective, competencies, evidence, fit, criteria)
     total = weighted_total(components, criteria)
     category = categorize(gates, total, criteria)
-    reasons = build_reasons(gates, components, tools, criteria)
+    reasons = build_reasons(gates, components, evidence, criteria)
     flags = build_flags(extraction, months, criteria, today) + months.notes
     flags.extend(design_build_flags(gates["pengalaman"], months))
     flags.extend(borderline_gate_flags(jobs, gates["pengalaman"], criteria, today))
     return ScoreResult(
         months, effective, gates, components, total, category, reasons, flags, tools, fit,
-        competencies,
+        competencies, evidence,
     )  # fmt: skip
 
 
@@ -322,8 +331,9 @@ def borderline_gate_flags(
 
 
 def build_reasons(
-    gates: dict[str, Gate], components: dict[str, float], tools: list[str], criteria: Criteria
-) -> list[str]:
+    gates: dict[str, Gate], components: dict[str, float], evidence: dict[str, str],
+    criteria: Criteria,
+) -> list[str]:  # fmt: skip
     """2-3 alasan utama: kedua gerbang dan komponen yang paling banyak mengurangi skor."""
     reasons = [f"gerbang {name}: {gate.status} ({gate.alasan})" for name, gate in gates.items()]
     losses = {
@@ -333,8 +343,10 @@ def build_reasons(
     if losses[weakest] > 0:
         detail = f"{components[weakest]:.0f}/100, kehilangan {losses[weakest]:.1f} poin"
         if weakest == "tools":
-            missing = [t for t in criteria.tools if t not in tools]
-            detail += f"; tidak disebut: {', '.join(missing)}"
+            for kind in (ABSENT, SKILL):
+                names = [t for t in criteria.tools if evidence.get(t, ABSENT) == kind]
+                if names:
+                    detail += f"; {EVIDENCE_LABELS[kind]}: {', '.join(names)}"
         reasons.append(f"komponen terlemah {weakest}: {detail}")
     return reasons
 
@@ -382,7 +394,8 @@ def _score_pdf(pdf: Path, criteria: Criteria, factory, out_dir: Path, force: boo
     )
     labels = [x.label for x in assessed.labels]
     competencies = {c.id: c.nilai for c in assessed.competencies}
-    result = score_candidate(extraction, labels, competencies, criteria, today)
+    result = score_candidate(extraction, labels, competencies, criteria, today,
+                             masked.masked_text)  # fmt: skip
     result.flags = assessed.flags + result.flags
     out = {"cv": pdf.stem, "processed_on": today.isoformat(), **asdict(result)}
     (out_dir / f"{pdf.stem}.json").write_text(

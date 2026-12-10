@@ -297,3 +297,14 @@ def test_detail_and_csv_show_interview_questions(app_client) -> None:
     assert "Kapan Anda bisa mulai bergabung" in html  # template ketersediaan (semua kandidat)
     rows = list(csv.DictReader(io.StringIO(client.get("/ekspor.csv").text.lstrip("﻿"))))
     assert "Kapan Anda bisa mulai bergabung" in rows[0]["pertanyaan_wawancara"]
+
+
+def test_detail_shows_tool_evidence_per_tool(app_client) -> None:
+    client, repo = app_client
+    html = client.get("/kandidat/1").text
+    assert "versi penilaian v2" in html and "<h2" in html
+    evidence = repo.rows[1]["skor"]["bukti_tools"]
+    assert set(evidence) == {"AutoCAD", "SketchUp", "Revit"}
+    for label in {views.EVIDENCE_LABELS[v] for v in evidence.values()}:
+        assert label in html
+    assert views.tool_rows({}, repo.get_candidate(1)["kriteria"]) == []  # skor v1

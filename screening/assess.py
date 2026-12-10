@@ -32,6 +32,7 @@ from screening.extract import (
 from screening.pii import EMAIL_RE, PHONE_RE, MaskResult, find_leaks
 from screening.schema import (
     DISPLAY_ONLY_FIELDS,
+    SCORING_ONLY_FIELDS,
     Assessment,
     CompetencyRating,
     Criteria,
@@ -264,7 +265,11 @@ def title_only_flags(extraction: CvExtraction) -> list[str]:
 def input_hash(payload: dict, criteria: Criteria, masked_text: str) -> str:
     """Sidik masukan penilaian untuk kunci cache."""
     blob = json.dumps(
-        [payload, criteria.model_dump(mode="json", exclude=DISPLAY_ONLY_FIELDS), masked_text],
+        [
+            payload,
+            criteria.model_dump(mode="json", exclude=DISPLAY_ONLY_FIELDS | SCORING_ONLY_FIELDS),
+            masked_text,
+        ],
         ensure_ascii=False,
         sort_keys=True,
     )

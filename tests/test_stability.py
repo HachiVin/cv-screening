@@ -33,11 +33,14 @@ def test_score_run_reads_saved_result(tmp_path: Path) -> None:
         ),
         encoding="utf-8",
     )
-    row = _score_run(path, EXTRACTION, CRITERIA, date(2026, 12, 10))
+    row = _score_run(path, EXTRACTION, CRITERIA, date(2026, 12, 10), "")
     assert row["labels"] == ["relevan"] and row["kompetensi"] == [2]
     # 36 bulan relevan -> 75 x 0,45 = 33,75; kompetensi 2/10 -> 20 x 0,25 = 5; tools/pendidikan 0
     assert row["total"] == 38.8
-    assert _score_run(tmp_path / "tidak_ada.json", EXTRACTION, CRITERIA, date(2026, 12, 10)) is None
+    assert (
+        _score_run(tmp_path / "tidak_ada.json", EXTRACTION, CRITERIA, date(2026, 12, 10), "")
+        is None
+    )
 
 
 def test_existing_run_is_skipped(tmp_path: Path) -> None:
