@@ -30,6 +30,7 @@ from screening.db import Repository
 from screening.deletion import FileLocations, run_retention
 from screening.embed import Embedder
 from screening.extract import DeadlineExceededError, LlmClient, QuotaExceededError
+from screening.interview import jobs_from_result, suggest_questions, top_questions
 from screening.notify import (
     FAILURE_STEP,
     DingTalkConfig,
@@ -232,8 +233,13 @@ def _run_and_save(
     state.repo.save_steps(kandidat_id, rec.steps)
     score = result.score
     name = display_name(result.masked.found.names)
+    jobs = jobs_from_result(result.extraction.data.experiences,
+                            [x.label for x in result.assessment.labels])  # fmt: skip
+    names = {k.id: k.nama for k in ctx.criteria.kompetensi}
+    questions = top_questions(suggest_questions(score.flags, jobs, names))
     queue.submit(kandidat_id, success_notice(
         kandidat_id, name, vacancy, score.total, score.category, score.flags, score.reasons,
+        questions,
     ))  # fmt: skip
     return JSONResponse({
         "kandidat_id": kandidat_id, "kategori": score.category, "skor": score.total,

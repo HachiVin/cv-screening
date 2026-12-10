@@ -112,6 +112,14 @@
   <p class="small muted">Tanda tidak mengubah skor (PRD 5.4).</p>
 </section>
 
+<section class="card" id="pertanyaan">
+  <h2>Pertanyaan wawancara yang disarankan</h2>
+  {% if pertanyaan %}
+  <ol>{% for q in pertanyaan %}<li>{{ q }}</li>{% endfor %}</ol>
+  {% else %}<p class="muted">Tidak ada.</p>{% endif %}
+  <p class="small muted">Dibuat dari template per jenis tanda, tanpa LLM. Tidak mengubah skor atau kategori.</p>
+</section>
+
 <section class="card" id="keputusan">
   <h2>Keputusan HR</h2>
   {% if keputusan %}

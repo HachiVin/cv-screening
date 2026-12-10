@@ -27,7 +27,8 @@ Masuk:
     "gerbang di ambang batas", dan CV yang gagal diproses. Tidak lolos biasa
     tidak dikirim.
   - Isi: nama, lowongan, kategori, skor, tanda (tanpa konfirmasi rutin), satu
-    alasan utama, dan tautan detail di dashboard. Tanpa email, telepon, alamat,
+    alasan utama, maksimal 3 pertanyaan wawancara yang disarankan (5.4), dan
+    tautan detail di dashboard. Tanpa email, telepon, alamat,
     maupun tautan pribadi.
   - Gagal diproses: maksimal 1 pesan per kandidat. Kegagalan karena kuota LLM
     (429) hanya dinotifikasi bila percobaan terakhir dari n8n juga 429;
@@ -131,6 +132,19 @@ Ambang 70/50 adalah usulan awal; dievaluasi terhadap ranking referensi.
 - Gerbang di ambang batas: gerbang pengalaman `Gugur`, tetapi akan menjadi
   `Perlu ditinjau` seandainya SATU pekerjaan berlabel `tidak` dinilai `sebagian`.
   Dihitung oleh kode tanpa panggilan LLM; kategori tidak berubah.
+- Pengalaman design & build belum terbukti di CV: gerbang pengalaman
+  `Perlu ditinjau` (relevan < 24 bulan, relevan + sebagian >= 24 bulan).
+  Teks tanda menyebut kedua angka. Skor dan kategori tidak berubah.
+
+Pertanyaan wawancara yang disarankan dibuat oleh kode dari TEMPLATE per jenis
+tanda, tanpa LLM, dan menyebut jabatan serta perusahaan terkait bila tanda itu
+menunjuk satu pekerjaan. Template tersedia untuk: design & build belum terbukti,
+gerbang di ambang batas, klaim tidak sesuai, tanggal proyek di luar periode,
+kutipan tidak ditemukan, status pendidikan, periode hanya tahun, dan
+ketersediaan bergabung. Pertanyaan tampil di halaman detail dan kolom CSV
+`pertanyaan_wawancara`. Notifikasi DingTalk memuat maksimal 3 pertanyaan
+teratas sesuai urutan di atas, tanpa konfirmasi rutin (ketersediaan bergabung).
+Pertanyaan tidak mengubah skor atau kategori.
 
 ## 6. Aturan perhitungan
 

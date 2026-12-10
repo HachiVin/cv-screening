@@ -171,7 +171,8 @@ Aturan notifikasi (PRD 2):
 
 - **Yang dikirim:** Shortlist, Perlu ditinjau, Tidak lolos yang bertanda
   "gerbang di ambang batas", dan CV yang gagal diproses.
-- **Isi pesan:** tanpa email, telepon, alamat, atau tautan pribadi.
+- **Isi pesan:** tanpa email, telepon, alamat, atau tautan pribadi. Memuat
+  maksimal 3 pertanyaan wawancara yang disarankan (tanpa konfirmasi rutin).
 - **Batas kirim:** maksimal 20 pesan per menit.
 - **Hasil kirim:** tercatat di jejak langkah kandidat.
 
@@ -192,7 +193,14 @@ Aturan notifikasi (PRD 2):
   `DASHBOARD_PASSWORD`; berlaku juga untuk `/ekspor.csv`)
   - Daftar kandidat dengan peringkat, filter, dan urutan.
   - Detail: gerbang, rincian skor, label pekerjaan beserta kutipannya,
-    kompetensi, tanda, dan kemiripan embedding (informasi).
+    kompetensi, tanda, kemiripan embedding (informasi), dan pertanyaan
+    wawancara yang disarankan.
+  - Pertanyaan wawancara dibuat dari template per jenis tanda
+    (`screening/interview.py`), tanpa LLM, dan menyebut jabatan serta
+    perusahaan terkait. Juga ada di kolom CSV `pertanyaan_wawancara`.
+  - Tanda "Pengalaman design & build belum terbukti di CV" muncul bila gerbang
+    pengalaman Perlu ditinjau (relevan < 24 bulan, relevan + sebagian >= 24).
+    Tidak mengubah skor atau kategori.
   - HR bisa menyetujui, menolak, atau mengubah kategori. Nama peninjau dan
     alasan wajib diisi, dan skor sistem tidak berubah.
   - Kriteria lowongan (hanya baca): http://127.0.0.1:8200/kriteria
@@ -274,7 +282,8 @@ karena berisi data pribadi dan dokumen internal.
 
 ```
 screening/          pipeline: pdf_reader, docx_reader, pii, extract, assess, experience,
-                    scoring, embed, notify, deletion, pipeline, db, config, e2e, stability
+                    scoring, interview, embed, notify, deletion, pipeline, db, config,
+                    e2e, stability
 app/                FastAPI: main (/ingest, /retensi/jalankan), inbox (/inbox/pindah),
                     auth (login), dashboard, views
 app/templates/      halaman dashboard (Jinja2)

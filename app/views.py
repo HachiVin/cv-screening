@@ -14,6 +14,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 
 from screening.experience import LabeledJob, count_months
 from screening.extract import normalize, quote_in_text
+from screening.interview import jobs_from_stored, suggest_questions
 from screening.scoring import CAT_REVIEW, REJECT, ROUTINE_FLAG_MARKERS, SHORTLIST
 
 WIB = timezone(timedelta(hours=7), "WIB")
@@ -26,6 +27,7 @@ COMPONENT_NAMES = {
 
 # Jenis tanda untuk filter. Urutan penting: yang pertama cocok dipakai.
 FLAG_KINDS: list[tuple[str, str, tuple[str, ...]]] = [
+    ("design_build", "Design & build belum terbukti", ("design & build belum terbukti",)),
     ("ambang", "Gerbang di ambang batas", ("gerbang di ambang batas",)),
     ("jabatan_saja", "Relevansi dari jabatan saja", ("relevansi dari jabatan saja",)),
     ("kutipan", "Kutipan tidak ditemukan", ("tidak ditemukan di cv",)),
@@ -148,10 +150,20 @@ def detail_view(detail: dict) -> dict:
         pekerjaan=job_rows(detail["ekstraksi"], detail["penilaian"], skor["tanggal_proses"]),
         kompetensi=competency_rows(detail["penilaian"]["kompetensi"], criteria),
         tanda=[(f, FLAG_LABELS[flag_kind(f)]) for f in skor["tanda"]],
+        pertanyaan=interview_questions(detail),
         kategori_akhir=final_category(last, skor["kategori"]),
         keputusan_teks=decision_text(last, skor["kategori"]),
     )
     return view
+
+
+def interview_questions(detail: dict) -> list[str]:
+    """Pertanyaan wawancara yang disarankan (template, tanpa LLM) untuk satu kandidat."""
+    if not detail.get("skor"):
+        return []
+    jobs = jobs_from_stored(detail.get("ekstraksi"), detail.get("penilaian"))
+    names = {k.id: k.nama for k in detail["kriteria"].kompetensi}
+    return [q.teks for q in suggest_questions(detail["skor"]["tanda"], jobs, names)]
 
 
 def component_rows(components: dict[str, float], weights: dict[str, float]) -> list[dict]:
@@ -237,11 +249,13 @@ CSV_COLUMNS = [
     "kandidat_id", "nama", "sumber", "diterima_wib", "skor", "kategori_sistem",
     "gerbang_jurusan", "gerbang_pengalaman", "tanda", "alasan_sistem",
     "keputusan_hr", "kategori_akhir", "peninjau", "alasan_hr", "waktu_keputusan_wib",
+    "pertanyaan_wawancara",
 ]  # fmt: skip
 
 
-def export_csv(rows: list[dict]) -> str:
-    """CSV hasil screening. Data pribadi hanya nama, tanpa kontak."""
+def export_csv(rows: list[dict], questions: dict[int, list[str]] | None = None) -> str:
+    """CSV hasil screening. Data pribadi hanya nama, tanpa kontak.
+    `questions`: pertanyaan wawancara per kandidat_id."""
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS)
     writer.writeheader()
@@ -259,5 +273,6 @@ def export_csv(rows: list[dict]) -> str:
             "kategori_akhir": final_category(decision or None, row["kategori"]) or "",
             "peninjau": decision.get("oleh", ""), "alasan_hr": decision.get("alasan", ""),
             "waktu_keputusan_wib": to_wib(decision["dibuat_pada"]) if decision else "",
+            "pertanyaan_wawancara": " | ".join((questions or {}).get(row["id"], [])),
         })  # fmt: skip
     return buffer.getvalue()

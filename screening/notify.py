@@ -73,6 +73,7 @@ class Notice:
     tanda: list[str]
     alasan: str
     gagal: bool = False  # True: CV gagal diproses
+    pertanyaan: list[str] = field(default_factory=list)  # maks. 3, dari template
 
     @property
     def step(self) -> str:
@@ -99,14 +100,14 @@ def main_reason(reasons: list[str]) -> str:
 
 def success_notice(
     kandidat_id: int, nama: str, lowongan: str, score_total: float, category: str,
-    flags: list[str], reasons: list[str],
+    flags: list[str], reasons: list[str], questions: list[str] | None = None,
 ) -> Notice | None:  # fmt: skip
     """Notifikasi untuk hasil penilaian, atau None bila kategori tidak dikirim."""
     if not should_notify(category, flags):
         return None
     special = [f for f in flags if not is_routine_flag(f)]
     return Notice(kandidat_id, nama, lowongan, category, score_total, special,
-                  main_reason(reasons))  # fmt: skip
+                  main_reason(reasons), pertanyaan=list(questions or [])[:3])  # fmt: skip
 
 
 def failure_notice(kandidat_id: int, nama_file: str, lowongan: str, alasan: str) -> Notice:
@@ -147,10 +148,17 @@ def render_markdown(notice: Notice, dashboard_url: str) -> dict:
         f"- **Kategori:** {notice.kategori}\n"
         f"- **Skor:** {skor}\n"
         f"- **Tanda:**\n{tanda}\n"
-        f"- **Alasan utama:** {notice.alasan}\n\n"
+        f"- **Alasan utama:** {notice.alasan}\n" + _questions_markdown(notice.pertanyaan) + "\n"
     )
     text = body + f"[Lihat detail di dashboard (ID {notice.kandidat_id})]({link})"
     return {"msgtype": "markdown", "markdown": {"title": scrub_contacts(title), "text": text}}
+
+
+def _questions_markdown(questions: list[str]) -> str:
+    if not questions:
+        return ""
+    items = "\n".join(f"  {i}. {q}" for i, q in enumerate(questions, 1))
+    return f"- **Pertanyaan wawancara yang disarankan:**\n{items}\n"
 
 
 # ---------------------------------------------------------------- tanda tangan

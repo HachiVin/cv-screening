@@ -395,3 +395,21 @@ def test_failure_title_and_file_line(dingtalk) -> None:
     assert body["title"] == "CV gagal diproses: PDF rusak uji.pdf"
     assert "- **Berkas:** PDF rusak uji.pdf" in body["text"]
     assert "**Nama:**" not in body["text"] and "belum terbaca" not in body["text"]
+
+
+def test_ingest_message_carries_top_interview_questions(ingest_with, dingtalk) -> None:
+    from screening.interview import jobs_from_stored, suggest_questions, top_questions
+
+    repo, client = ingest_with(dingtalk.url)
+    with client:
+        assert post(client, make_pdf(CONTACT_CV)).status_code == 200
+        client.app.state.notifications.drain()
+    detail = repo.get_candidate(1)
+    jobs = jobs_from_stored(detail["ekstraksi"], detail["penilaian"])
+    names = {k.id: k.nama for k in detail["kriteria"].kompetensi}
+    expected = top_questions(suggest_questions(detail["skor"]["tanda"], jobs, names))
+    assert expected, detail["skor"]["tanda"]  # kandidat uji punya tanda khusus
+    text = dingtalk.requests[0]["body"]["markdown"]["text"]
+    assert "Pertanyaan wawancara yang disarankan" in text
+    for i, question in enumerate(expected, 1):
+        assert f"{i}. {question}" in text

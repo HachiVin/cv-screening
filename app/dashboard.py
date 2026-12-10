@@ -107,7 +107,13 @@ def criteria(request: Request):
 @router.get("/ekspor.csv")
 def export(request: Request) -> Response:
     """CSV hasil screening termasuk keputusan HR (nama saja, tanpa kontak)."""
-    body = views.export_csv(_repo(request).list_candidates())
+    repo = _repo(request)
+    rows = repo.list_candidates()
+    questions = {
+        r["id"]: views.interview_questions(repo.get_candidate(r["id"]) or {})
+        for r in rows if r["status"] == "selesai"
+    }  # fmt: skip
+    body = views.export_csv(rows, questions)
     return Response(
         "﻿" + body,  # BOM supaya Excel membaca UTF-8
         media_type="text/csv; charset=utf-8",

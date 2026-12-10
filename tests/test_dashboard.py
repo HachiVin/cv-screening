@@ -288,3 +288,12 @@ def test_password_compared_in_constant_time() -> None:
 
     source = inspect.getsource(auth)
     assert "secrets.compare_digest" in source and "user_ok & password_ok" in source
+
+
+def test_detail_and_csv_show_interview_questions(app_client) -> None:
+    client, _ = app_client
+    html = client.get("/kandidat/1").text
+    assert "Pertanyaan wawancara yang disarankan" in html
+    assert "Kapan Anda bisa mulai bergabung" in html  # template ketersediaan (semua kandidat)
+    rows = list(csv.DictReader(io.StringIO(client.get("/ekspor.csv").text.lstrip("﻿"))))
+    assert "Kapan Anda bisa mulai bergabung" in rows[0]["pertanyaan_wawancara"]

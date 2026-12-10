@@ -272,11 +272,25 @@ def score_candidate(
     category = categorize(gates, total, criteria)
     reasons = build_reasons(gates, components, tools, criteria)
     flags = build_flags(extraction, months, criteria, today) + months.notes
+    flags.extend(design_build_flags(gates["pengalaman"], months))
     flags.extend(borderline_gate_flags(jobs, gates["pengalaman"], criteria, today))
     return ScoreResult(
         months, effective, gates, components, total, category, reasons, flags, tools, fit,
         competencies,
     )  # fmt: skip
+
+
+DESIGN_BUILD_FLAG = "Pengalaman design & build belum terbukti di CV"
+
+
+def design_build_flags(gate: Gate, months: ExperienceMonths) -> list[str]:
+    """Tanda saat gerbang pengalaman Perlu ditinjau: relevan di bawah ambang, tetapi
+    relevan + sebagian memenuhi. Hanya tanda; skor dan kategori tidak berubah."""
+    if gate.status != REVIEW:
+        return []
+    total = months.relevan + months.sebagian
+    return [f"{DESIGN_BUILD_FLAG} (relevan {months.relevan} bulan, "
+            f"relevan + sebagian {total} bulan)"]  # fmt: skip
 
 
 BORDERLINE_FLAG = "gerbang di ambang batas"
