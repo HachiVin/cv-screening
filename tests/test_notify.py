@@ -353,7 +353,11 @@ def test_success_after_notified_failure_is_still_notified(quota_app, dingtalk) -
     assert post(client, pdf).status_code == 200
     client.app.state.notifications.drain()
     titles = [r["body"]["markdown"]["title"] for r in dingtalk.requests]
-    assert len(titles) == 2 and "Gagal diproses" in titles[0] and "Rina Kartika" in titles[1]
+    assert (
+        len(titles) == 2
+        and titles[0].startswith("CV gagal diproses: ")
+        and "Rina Kartika" in titles[1]
+    )
 
 
 @pytest.mark.parametrize(("attempt", "maximum"), [(0, 3), (4, 3), (1, 11), (-1, 1)])
@@ -361,3 +365,33 @@ def test_invalid_attempt_fields_rejected(quota_app, attempt: int, maximum: int) 
     client, repo, _ = quota_app
     response = post(client, make_pdf(CV), percobaan=attempt, maks_percobaan=maximum)
     assert response.status_code == 422 and repo.candidates == {}
+
+
+# ---------------------------------------------------------------- judul dan baris pesan
+
+
+def test_borderline_reject_title(dingtalk) -> None:
+    flags = [*ROUTINE, BORDERLINE]
+    notice = success_notice(5, "Rudi", "Junior Architect", 43.6, "Tidak lolos", flags, ["a"])
+    assert notifier(dingtalk.url).send(notice).status == "ok"
+    body = dingtalk.requests[0]["body"]["markdown"]
+    assert body["title"] == "CV Tidak lolos, perlu dicek: Rudi"
+    assert body["text"].startswith("#### CV Tidak lolos, perlu dicek: Rudi")
+
+
+@pytest.mark.parametrize(
+    ("category", "title"),
+    [("Shortlist", "CV Shortlist: Wulan"), ("Perlu ditinjau", "CV Perlu ditinjau: Wulan")],
+)
+def test_other_titles_unchanged(category: str, title: str) -> None:
+    notice = success_notice(4, "Wulan", "Junior Architect", 95.0, category, [], ["a"])
+    assert render_markdown(notice, "http://d")["markdown"]["title"] == title
+
+
+def test_failure_title_and_file_line(dingtalk) -> None:
+    notice = failure_notice(6, "PDF rusak uji.pdf", "Junior Architect", "berkas bukan PDF")
+    assert notifier(dingtalk.url).send(notice).status == "ok"
+    body = dingtalk.requests[0]["body"]["markdown"]
+    assert body["title"] == "CV gagal diproses: PDF rusak uji.pdf"
+    assert "- **Berkas:** PDF rusak uji.pdf" in body["text"]
+    assert "**Nama:**" not in body["text"] and "belum terbaca" not in body["text"]

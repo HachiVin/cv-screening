@@ -110,9 +110,9 @@ def success_notice(
 
 
 def failure_notice(kandidat_id: int, nama_file: str, lowongan: str, alasan: str) -> Notice:
-    """Notifikasi untuk CV yang gagal diproses (nama kandidat belum terbaca)."""
-    return Notice(kandidat_id, f"(belum terbaca; berkas {nama_file or '-'})", lowongan,
-                  FAILED, None, [], alasan, gagal=True)  # fmt: skip
+    """Notifikasi untuk CV yang gagal diproses. Nama kandidat belum terbaca, jadi kolom
+    `nama` berisi nama berkas dan ditampilkan sebagai "Berkas"."""
+    return Notice(kandidat_id, nama_file or "-", lowongan, FAILED, None, [], alasan, gagal=True)
 
 
 # ---------------------------------------------------------------- pesan
@@ -125,15 +125,24 @@ def scrub_contacts(text: str) -> str:
     return text
 
 
+def message_title(notice: Notice) -> str:
+    """Judul pesan. Tidak lolos yang dikirim selalu bertanda gerbang di ambang batas."""
+    if notice.gagal:
+        return f"CV gagal diproses: {notice.nama}"
+    if notice.kategori == REJECT:
+        return f"CV Tidak lolos, perlu dicek: {notice.nama}"
+    return f"CV {notice.kategori}: {notice.nama}"
+
+
 def render_markdown(notice: Notice, dashboard_url: str) -> dict:
     """Badan JSON pesan markdown DingTalk."""
-    title = f"CV {notice.kategori}: {notice.nama}"
+    title = message_title(notice)
     skor = f"{notice.skor:.1f}" if notice.skor is not None else "-"
     tanda = "\n".join(f"  - {f}" for f in notice.tanda) if notice.tanda else "  - tidak ada"
     link = f"{dashboard_url.rstrip('/')}/kandidat/{notice.kandidat_id}"
     body = scrub_contacts(
         f"#### {title}\n\n"
-        f"- **Nama:** {notice.nama}\n"
+        f"- **{'Berkas' if notice.gagal else 'Nama'}:** {notice.nama}\n"
         f"- **Lowongan:** {notice.lowongan}\n"
         f"- **Kategori:** {notice.kategori}\n"
         f"- **Skor:** {skor}\n"

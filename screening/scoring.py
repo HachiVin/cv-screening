@@ -130,17 +130,25 @@ def experience_gate(months: ExperienceMonths, criteria: Criteria) -> Gate:
     return Gate(FAIL, f"relevan {rel} + sebagian {part} bulan, di bawah ambang")
 
 
+def inline_parens(text: str | None) -> str | None:
+    """Ganti kurung di dalam nama jurusan dengan koma, karena teks ini sendiri dipakai di
+    dalam kurung: "Arsitektur (Teknik)" -> "Arsitektur, Teknik". Hanya untuk teks."""
+    if text is None:
+        return None
+    return re.sub(r"\s*\(([^()]*)\)", r", \1", text).strip(" ,")
+
+
 def major_gate(fit: MajorFit, months: ExperienceMonths, criteria: Criteria) -> Gate:
     """Gerbang jurusan, termasuk aturan kompensasi (PRD 5.1)."""
     if fit.kelas in ("sesuai_penuh", "terkait"):
         label = "sesuai" if fit.kelas == "sesuai_penuh" else "bidang terkait"
-        return Gate(PASS, f"jurusan {label}: {fit.jurusan}")
+        return Gate(PASS, f"jurusan {label}: {inline_parens(fit.jurusan)}")
     if fit.kelas is None:
         return Gate(REVIEW, "jurusan tidak tertulis di CV (kasus ambigu, PRD 7)")
     minimum = criteria.gerbang["kompensasi_jurusan"]["min_bulan_relevan"]
     if months.relevan >= minimum:
         return Gate(REVIEW, f"jurusan tidak terkait, kompensasi: relevan {months.relevan} bulan")
-    return Gate(FAIL, f"jurusan tidak terkait: {fit.jurusan}")
+    return Gate(FAIL, f"jurusan tidak terkait: {inline_parens(fit.jurusan)}")
 
 
 # ---------------------------------------------------------------- skor
@@ -188,7 +196,8 @@ def build_flags(
     flags: list[str] = []
     for edu in extraction.education:
         if edu.status in UNFINISHED_STATUS:
-            flags.append(f"status pendidikan: {UNFINISHED_STATUS[edu.status]} ({edu.jurusan})")
+            major = inline_parens(edu.jurusan)
+            flags.append(f"status pendidikan: {UNFINISHED_STATUS[edu.status]} ({major})")
     if months.relevan > rules["overqualified_bulan_relevan_lebih_dari"]:
         flags.append(f"kemungkinan overqualified: relevan {months.relevan} bulan")
     claim = extraction.klaim_lama_pengalaman

@@ -235,3 +235,24 @@ def test_no_borderline_flag_when_gate_not_failed() -> None:
     result = score_candidate(rudi_like(), ["sebagian", "relevan"], {}, CRITERIA, TODAY)
     assert result.gates["pengalaman"].status == REVIEW
     assert borderline(result.flags) == []
+
+
+@pytest.mark.parametrize(
+    ("major", "expected"),
+    [("Arsitektur (Teknik)", "Arsitektur, Teknik"), ("Architecture", "Architecture"),
+     ("Teknik Sipil (S1) (Struktur)", "Teknik Sipil, S1, Struktur"), (None, None)],
+)  # fmt: skip
+def test_inline_parens(major: str | None, expected: str | None) -> None:
+    from screening.scoring import inline_parens
+
+    assert inline_parens(major) == expected
+
+
+def test_no_double_parentheses_in_education_flag_and_major_gate() -> None:
+    """'(Arsitektur (Teknik))' menjadi '(Arsitektur, Teknik)' di tanda dan alasan."""
+    extraction = candidate(education=[edu("Arsitektur (Teknik)", "perkiraan_lulus")])
+    result = score_candidate(extraction, ["sebagian", "relevan"], {}, CRITERIA, TODAY)
+    assert "status pendidikan: perkiraan lulus (Arsitektur, Teknik)" in result.flags
+    assert "gerbang jurusan: Lolos (jurusan sesuai: Arsitektur, Teknik)" in result.reasons
+    assert not any("))" in text for text in [*result.flags, *result.reasons])
+    assert result.major.jurusan == "Arsitektur (Teknik)"  # data asli tidak diubah
