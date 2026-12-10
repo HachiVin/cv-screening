@@ -142,8 +142,9 @@ menunjuk satu pekerjaan. Template tersedia untuk: design & build belum terbukti,
 gerbang di ambang batas, klaim tidak sesuai, tanggal proyek di luar periode,
 kutipan tidak ditemukan, status pendidikan, periode hanya tahun, dan
 ketersediaan bergabung. Pertanyaan tampil di halaman detail dan kolom CSV
-`pertanyaan_wawancara`. Notifikasi DingTalk memuat maksimal 3 pertanyaan
-teratas sesuai urutan di atas, tanpa konfirmasi rutin (ketersediaan bergabung).
+`pertanyaan_wawancara`. Notifikasi DingTalk memuat maksimal 3 pertanyaan:
+satu per jenis lebih dulu sesuai urutan di atas, lalu sisanya, tanpa konfirmasi
+rutin (ketersediaan bergabung).
 Pertanyaan tidak mengubah skor atau kategori.
 
 ## 6. Aturan perhitungan

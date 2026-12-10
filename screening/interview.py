@@ -188,5 +188,14 @@ def suggest_questions(
 
 
 def top_questions(questions: list[Question], limit: int = 3) -> list[str]:
-    """Maksimal `limit` pertanyaan teratas untuk notifikasi (tanpa konfirmasi rutin)."""
-    return [q.teks for q in questions if q.jenis not in ROUTINE_KINDS][:limit]
+    """Maksimal `limit` pertanyaan untuk notifikasi, tanpa konfirmasi rutin.
+
+    Pertama satu pertanyaan per jenis (urutan prioritas), lalu sisanya, supaya satu
+    jenis dengan banyak pekerjaan tidak menutupi jenis lain.
+    """
+    special = [q for q in questions if q.jenis not in ROUTINE_KINDS]
+    first: dict[str, Question] = {}
+    for q in special:
+        first.setdefault(q.jenis, q)
+    ordered = list(first.values()) + [q for q in special if q not in first.values()]
+    return [q.teks for q in ordered[:limit]]

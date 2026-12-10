@@ -134,6 +134,20 @@ def test_order_dedupe_and_top_three_without_routine() -> None:
     assert top_questions(questions[-1:]) == []  # konfirmasi rutin tidak ikut notifikasi
 
 
+def test_top_three_takes_one_per_kind_first() -> None:
+    flags = [
+        "Pengalaman design & build belum terbukti di CV (relevan 0 bulan, relevan + sebagian 40 bulan)",  # noqa: E501
+        "status pendidikan: masih kuliah (Arsitektur)",
+    ]
+    jobs = [JobRef(f"Drafter {i}", f"PT Rekaan {i}", "2022-01", "2022-12", "sebagian")
+            for i in range(3)]  # fmt: skip
+    questions = suggest_questions(flags, jobs)
+    assert [q.jenis for q in questions] == ["design_build"] * 3 + ["pendidikan"]
+    top = top_questions(questions)
+    assert "Drafter 0" in top[0] and top[1].startswith("Pendidikan Arsitektur")
+    assert "Drafter 1" in top[2] and len(top) == 3
+
+
 def test_dingtalk_message_lists_at_most_three_questions() -> None:
     questions = [f"Pertanyaan {i}?" for i in range(1, 6)]
     notice = success_notice(7, "Rina", "Junior Architect", 64.0, REVIEW,
