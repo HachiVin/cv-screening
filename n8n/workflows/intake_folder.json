@@ -14,41 +14,143 @@
       "name": "Tiap menit",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
-      "position": [0, 0],
+      "position": [
+        0,
+        0
+      ],
       "parameters": {
-        "rule": { "interval": [{ "field": "minutes", "minutesInterval": 1 }] }
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000012",
+      "name": "Daftar lowongan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        200,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "cv-screening-api"
+        }
+      },
+      "parameters": {
+        "method": "GET",
+        "url": "http://app:8000/inbox/lowongan",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 30000
+        }
+      }
+    },
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000013",
+      "name": "Pola baca",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        400,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Dua pola: PDF langsung di root inbox (hanya untuk dicatat) dan PDF di\n// inbox/<subfolder>/. diproses/ dan gagal/ ada satu tingkat lebih dalam, jadi tidak terbaca.\nconst ROOT = '/home/node/.n8n-files/inbox';\nreturn [\n  { json: { pola: `${ROOT}/*.{pdf,PDF}` } },\n  { json: { pola: `${ROOT}/*/*.{pdf,PDF}` } },\n];\n"
       }
     },
     {
       "id": "7a2d3b20-0002-4c4e-9a02-000000000002",
-      "name": "Baca PDF di inbox",
+      "name": "Baca PDF",
       "type": "n8n-nodes-base.readWriteFile",
       "typeVersion": 1,
-      "position": [220, 0],
+      "position": [
+        600,
+        0
+      ],
       "parameters": {
         "operation": "read",
-        "fileSelector": "/home/node/.n8n-files/inbox/*.{pdf,PDF}",
+        "fileSelector": "={{ $json.pola }}",
         "options": {}
       }
+    },
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000014",
+      "name": "Pilah berkas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        800,
+        0
+      ],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Subfolder = id lowongan. Berkas di root inbox atau di subfolder yang bukan\n// lowongan di database TIDAK diproses; alasannya tercatat di log eksekusi.\nconst ROOT = '/home/node/.n8n-files/inbox';\nconst valid = new Set($('Daftar lowongan').first().json.lowongan || []);\nreturn $input.all().map((item, index) => {\n  const file = Object.values(item.binary || {})[0];\n  const dir = ((file && file.directory) || '').replace(/\\/+$/, '');\n  const rel = dir === ROOT ? '' : dir.startsWith(ROOT + '/') ? dir.slice(ROOT.length + 1) : null;\n  let alasan = null;\n  if (!file) alasan = 'tidak ada berkas';\n  else if (rel === null) alasan = 'di luar folder inbox';\n  else if (rel === '') alasan = 'berkas di root inbox; taruh di inbox/<id_lowongan>/';\n  else if (rel.includes('/')) alasan = 'subfolder terlalu dalam';\n  else if (!valid.has(rel)) alasan = `subfolder \"${rel}\" bukan id lowongan di database`;\n  return {\n    json: {\n      nama_file: file ? file.fileName : null,\n      folder: rel,\n      lowongan_id: alasan ? null : rel,\n      lewati: Boolean(alasan),\n      alasan,\n    },\n    binary: alasan ? {} : { cv: file },\n    pairedItem: { item: index },\n  };\n});\n"
+      }
+    },
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000015",
+      "name": "Diproses?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        1000,
+        0
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.lewati ? 1 : 0 }}"
+      }
+    },
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000016",
+      "name": "Dilewati (lihat alasan)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1200,
+        -200
+      ],
+      "parameters": {}
     },
     {
       "id": "7a2d3b20-0002-4c4e-9a02-000000000003",
       "name": "Satu per satu",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
-      "position": [440, 0],
-      "parameters": { "batchSize": 1, "options": {} }
+      "position": [
+        1200,
+        0
+      ],
+      "parameters": {
+        "batchSize": 1,
+        "options": {}
+      }
     },
     {
       "id": "7a2d3b20-0002-4c4e-9a02-000000000004",
       "name": "Siapkan berkas",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [660, 100],
+      "position": [
+        1420,
+        100
+      ],
       "parameters": {
         "mode": "runOnceForEachItem",
         "language": "javaScript",
-        "jsCode": "// Berkas yang sedang diproses (juga saat percobaan ulang 429, karena keluaran\n// HTTP Request tidak membawa berkas lagi).\nconst src = $('Satu per satu').item;\nconst binaries = src.binary || {};\nconst key = Object.keys(binaries)[0];\nconst file = key ? binaries[key] : null;\nreturn {\n  json: {\n    nama_file: file ? file.fileName : null,\n    // PoC: satu lowongan. Folder per lowongan adalah pengembangan.\n    lowongan_id: 'junior_architect',\n    sumber: 'folder',\n    percobaan: $json.percobaan ?? 0,\n  },\n  binary: file ? { cv: file } : {},\n};\n"
+        "jsCode": "// Berkas yang sedang diproses (juga saat percobaan ulang 429, karena keluaran\n// HTTP Request tidak membawa berkas lagi).\nconst src = $('Satu per satu').item;\nconst file = (src.binary || {}).cv || null;\nreturn {\n  json: {\n    nama_file: src.json.nama_file,\n    lowongan_id: src.json.lowongan_id, // nama subfolder inbox\n    sumber: 'folder',\n    percobaan: $json.percobaan ?? 0,\n  },\n  binary: file ? { cv: file } : {},\n};\n"
       }
     },
     {
@@ -56,9 +158,14 @@
       "name": "Kirim ke /ingest",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [880, 100],
+      "position": [
+        1640,
+        100
+      ],
       "credentials": {
-        "httpHeaderAuth": { "name": "cv-screening-api" }
+        "httpHeaderAuth": {
+          "name": "cv-screening-api"
+        }
       },
       "parameters": {
         "method": "POST",
@@ -69,14 +176,31 @@
         "contentType": "multipart-form-data",
         "bodyParameters": {
           "parameters": [
-            { "parameterType": "formData", "name": "lowongan_id", "value": "={{ $json.lowongan_id }}" },
-            { "parameterType": "formData", "name": "sumber", "value": "folder" },
-            { "parameterType": "formBinaryData", "name": "file", "inputDataFieldName": "cv" }
+            {
+              "parameterType": "formData",
+              "name": "lowongan_id",
+              "value": "={{ $json.lowongan_id }}"
+            },
+            {
+              "parameterType": "formData",
+              "name": "sumber",
+              "value": "folder"
+            },
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "cv"
+            }
           ]
         },
         "options": {
           "timeout": 300000,
-          "response": { "response": { "fullResponse": true, "neverError": true } }
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
         }
       }
     },
@@ -85,7 +209,10 @@
       "name": "Hasil",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
-      "position": [1100, 100],
+      "position": [
+        1860,
+        100
+      ],
       "parameters": {
         "mode": "expression",
         "numberOutputs": 4,
@@ -98,7 +225,10 @@
       "name": "Tambah percobaan",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
-      "position": [1320, 300],
+      "position": [
+        2080,
+        300
+      ],
       "parameters": {
         "mode": "runOnceForEachItem",
         "language": "javaScript",
@@ -110,7 +240,10 @@
       "name": "Tunggu Retry-After",
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
-      "position": [1540, 300],
+      "position": [
+        2300,
+        300
+      ],
       "webhookId": "7a2d3b20-0002-4c4e-9a02-0000000000bb",
       "parameters": {
         "resume": "timeInterval",
@@ -123,9 +256,14 @@
       "name": "Pindah ke diproses",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1320, -100],
+      "position": [
+        2080,
+        -100
+      ],
       "credentials": {
-        "httpHeaderAuth": { "name": "cv-screening-api" }
+        "httpHeaderAuth": {
+          "name": "cv-screening-api"
+        }
       },
       "parameters": {
         "method": "POST",
@@ -136,13 +274,28 @@
         "contentType": "json",
         "bodyParameters": {
           "parameters": [
-            { "name": "nama_file", "value": "={{ $('Siapkan berkas').item.json.nama_file }}" },
-            { "name": "tujuan", "value": "diproses" }
+            {
+              "name": "lowongan_id",
+              "value": "={{ $('Siapkan berkas').item.json.lowongan_id }}"
+            },
+            {
+              "name": "nama_file",
+              "value": "={{ $('Siapkan berkas').item.json.nama_file }}"
+            },
+            {
+              "name": "tujuan",
+              "value": "diproses"
+            }
           ]
         },
         "options": {
           "timeout": 30000,
-          "response": { "response": { "fullResponse": true, "neverError": true } }
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
         }
       }
     },
@@ -151,9 +304,14 @@
       "name": "Pindah ke gagal",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
-      "position": [1320, 100],
+      "position": [
+        2080,
+        100
+      ],
       "credentials": {
-        "httpHeaderAuth": { "name": "cv-screening-api" }
+        "httpHeaderAuth": {
+          "name": "cv-screening-api"
+        }
       },
       "parameters": {
         "method": "POST",
@@ -164,13 +322,28 @@
         "contentType": "json",
         "bodyParameters": {
           "parameters": [
-            { "name": "nama_file", "value": "={{ $('Siapkan berkas').item.json.nama_file }}" },
-            { "name": "tujuan", "value": "gagal" }
+            {
+              "name": "lowongan_id",
+              "value": "={{ $('Siapkan berkas').item.json.lowongan_id }}"
+            },
+            {
+              "name": "nama_file",
+              "value": "={{ $('Siapkan berkas').item.json.nama_file }}"
+            },
+            {
+              "name": "tujuan",
+              "value": "gagal"
+            }
           ]
         },
         "options": {
           "timeout": 30000,
-          "response": { "response": { "fullResponse": true, "neverError": true } }
+          "response": {
+            "response": {
+              "fullResponse": true,
+              "neverError": true
+            }
+          }
         }
       }
     },
@@ -179,34 +352,208 @@
       "name": "Lewati (sedang diproses)",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
-      "position": [1320, -280],
+      "position": [
+        2080,
+        -280
+      ],
       "parameters": {}
     }
   ],
   "connections": {
-    "Tiap menit": { "main": [[{ "node": "Baca PDF di inbox", "type": "main", "index": 0 }]] },
-    "Baca PDF di inbox": { "main": [[{ "node": "Satu per satu", "type": "main", "index": 0 }]] },
+    "Tiap menit": {
+      "main": [
+        [
+          {
+            "node": "Daftar lowongan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Satu per satu": {
       "main": [
         [],
-        [{ "node": "Siapkan berkas", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Siapkan berkas",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
-    "Siapkan berkas": { "main": [[{ "node": "Kirim ke /ingest", "type": "main", "index": 0 }]] },
-    "Kirim ke /ingest": { "main": [[{ "node": "Hasil", "type": "main", "index": 0 }]] },
+    "Siapkan berkas": {
+      "main": [
+        [
+          {
+            "node": "Kirim ke /ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Kirim ke /ingest": {
+      "main": [
+        [
+          {
+            "node": "Hasil",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Hasil": {
       "main": [
-        [{ "node": "Pindah ke diproses", "type": "main", "index": 0 }],
-        [{ "node": "Tambah percobaan", "type": "main", "index": 0 }],
-        [{ "node": "Pindah ke gagal", "type": "main", "index": 0 }],
-        [{ "node": "Lewati (sedang diproses)", "type": "main", "index": 0 }]
+        [
+          {
+            "node": "Pindah ke diproses",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Tambah percobaan",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pindah ke gagal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Lewati (sedang diproses)",
+            "type": "main",
+            "index": 0
+          }
+        ]
       ]
     },
-    "Tambah percobaan": { "main": [[{ "node": "Tunggu Retry-After", "type": "main", "index": 0 }]] },
-    "Tunggu Retry-After": { "main": [[{ "node": "Siapkan berkas", "type": "main", "index": 0 }]] },
-    "Pindah ke diproses": { "main": [[{ "node": "Satu per satu", "type": "main", "index": 0 }]] },
-    "Pindah ke gagal": { "main": [[{ "node": "Satu per satu", "type": "main", "index": 0 }]] },
-    "Lewati (sedang diproses)": { "main": [[{ "node": "Satu per satu", "type": "main", "index": 0 }]] }
+    "Tambah percobaan": {
+      "main": [
+        [
+          {
+            "node": "Tunggu Retry-After",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tunggu Retry-After": {
+      "main": [
+        [
+          {
+            "node": "Siapkan berkas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pindah ke diproses": {
+      "main": [
+        [
+          {
+            "node": "Satu per satu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pindah ke gagal": {
+      "main": [
+        [
+          {
+            "node": "Satu per satu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lewati (sedang diproses)": {
+      "main": [
+        [
+          {
+            "node": "Satu per satu",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daftar lowongan": {
+      "main": [
+        [
+          {
+            "node": "Pola baca",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pola baca": {
+      "main": [
+        [
+          {
+            "node": "Baca PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Baca PDF": {
+      "main": [
+        [
+          {
+            "node": "Pilah berkas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pilah berkas": {
+      "main": [
+        [
+          {
+            "node": "Diproses?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Diproses?": {
+      "main": [
+        [
+          {
+            "node": "Satu per satu",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Dilewati (lihat alasan)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
   },
   "pinData": {},
   "tags": []

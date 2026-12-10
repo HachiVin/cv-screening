@@ -1,4 +1,4 @@
-"""Test pemindahan berkas inbox (/inbox/pindah)."""
+"""Test pemindahan berkas inbox per lowongan (/inbox/pindah, /inbox/lowongan)."""
 
 from __future__ import annotations
 
@@ -7,20 +7,36 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.inbox import InboxFileError, move_file, validate_name
+from app.inbox import InboxFileError, move_file, validate_name, validate_vacancy_id
 from app.main import AppState, create_app
 from tests.memory_repo import MemoryRepo
 from tests.test_api import KEY
 
+JA = "junior_architect"
+
 
 @pytest.fixture
 def inbox(tmp_path: Path) -> Path:
+    """inbox/junior_architect/ berisi satu CV; ada juga berkas di root dan di luar inbox."""
     root = tmp_path / "inbox"
-    root.mkdir()
-    (root / "CV Sample 3.pdf").write_bytes(b"%PDF-1.4")
-    (root / "catatan.txt").write_text("bukan pdf")
+    folder = root / JA
+    folder.mkdir(parents=True)
+    (folder / "CV Sample 3.pdf").write_bytes(b"%PDF-1.4")
+    (folder / "catatan.txt").write_text("bukan pdf")
+    (root / "di root.pdf").write_bytes(b"%PDF-1.4 di root inbox")
+    (root / "lain").mkdir()
+    (root / "lain" / "x.pdf").write_bytes(b"%PDF-1.4 lowongan tak dikenal")
     (tmp_path / "rahasia.pdf").write_bytes(b"%PDF-1.4 di luar inbox")
     return root
+
+
+def untouched(inbox: Path) -> bool:
+    """Berkas yang tidak boleh tersentuh oleh permintaan mana pun."""
+    return all(
+        p.is_file()
+        for p in (inbox.parent / "rahasia.pdf", inbox / "di root.pdf", inbox / "lain" / "x.pdf",
+                  inbox / JA / "catatan.txt")
+    )  # fmt: skip
 
 
 @pytest.mark.parametrize(
@@ -41,23 +57,39 @@ def test_valid_names() -> None:
     assert validate_name("cv-andi_2026.PDF") == "cv-andi_2026.PDF"
 
 
+@pytest.mark.parametrize(
+    "vacancy",
+    [
+        "../junior_architect", "..", ".", "", "junior_architect/..", "a/b", r"a\b",
+        "/junior_architect", "junior_architect/", r"C:\x", ".hidden", "Junior_Architect",
+        "junior architect", "junior_architect\x00", "diproses", "gagal", "x" * 65,
+    ],
+)  # fmt: skip
+def test_invalid_vacancy_ids_are_rejected(vacancy: str) -> None:
+    with pytest.raises(InboxFileError):
+        validate_vacancy_id(vacancy)
+
+
 def test_move_to_processed_and_name_collision(inbox: Path) -> None:
-    moved = move_file(inbox, "CV Sample 3.pdf", "diproses")
-    assert moved == inbox / "diproses" / "CV Sample 3.pdf" and moved.is_file()
-    assert not (inbox / "CV Sample 3.pdf").exists()
-    (inbox / "CV Sample 3.pdf").write_bytes(b"%PDF lagi")
-    second = move_file(inbox, "CV Sample 3.pdf", "diproses")
+    moved = move_file(inbox, JA, "CV Sample 3.pdf", "diproses")
+    assert moved == inbox / JA / "diproses" / "CV Sample 3.pdf" and moved.is_file()
+    assert not (inbox / JA / "CV Sample 3.pdf").exists()
+    (inbox / JA / "CV Sample 3.pdf").write_bytes(b"%PDF lagi")
+    second = move_file(inbox, JA, "CV Sample 3.pdf", "diproses")
     assert second.name == "CV Sample 3 (2).pdf"
+    assert untouched(inbox)
 
 
 def test_move_rejects_traversal_target_and_missing(inbox: Path) -> None:
     with pytest.raises(InboxFileError):
-        move_file(inbox, "../rahasia.pdf", "gagal")
+        move_file(inbox, JA, "../rahasia.pdf", "gagal")
     with pytest.raises(InboxFileError):
-        move_file(inbox, "CV Sample 3.pdf", "../luar")
+        move_file(inbox, "..", "rahasia.pdf", "gagal")
+    with pytest.raises(InboxFileError):
+        move_file(inbox, JA, "CV Sample 3.pdf", "../luar")
     with pytest.raises(FileNotFoundError):
-        move_file(inbox, "tidak-ada.pdf", "gagal")
-    assert (inbox.parent / "rahasia.pdf").is_file()  # berkas di luar inbox tetap aman
+        move_file(inbox, JA, "tidak-ada.pdf", "gagal")
+    assert untouched(inbox)
 
 
 @pytest.fixture
@@ -67,35 +99,50 @@ def client(inbox: Path):
         yield c
 
 
-def test_endpoint_requires_api_key(client, inbox: Path) -> None:
-    body = {"nama_file": "CV Sample 3.pdf", "tujuan": "diproses"}
-    assert client.post("/inbox/pindah", json=body).status_code == 401
-    wrong = client.post("/inbox/pindah", json=body, headers={"X-API-Key": "salah"})
-    assert wrong.status_code == 401
-    assert (inbox / "CV Sample 3.pdf").is_file()
+def post(client: TestClient, body: dict, key: str | None = KEY):
+    headers = {"X-API-Key": key} if key else {}
+    return client.post("/inbox/pindah", json=body, headers=headers)
+
+
+def test_endpoints_require_api_key(client, inbox: Path) -> None:
+    body = {"lowongan_id": JA, "nama_file": "CV Sample 3.pdf", "tujuan": "diproses"}
+    assert post(client, body, key=None).status_code == 401
+    assert post(client, body, key="salah").status_code == 401
+    assert client.get("/inbox/lowongan").status_code == 401
+    assert (inbox / JA / "CV Sample 3.pdf").is_file()
+
+
+def test_vacancy_list(client) -> None:
+    response = client.get("/inbox/lowongan", headers={"X-API-Key": KEY})
+    assert response.status_code == 200 and response.json() == {"lowongan": [JA]}
 
 
 @pytest.mark.parametrize(
-    ("body", "status"),
+    ("vacancy", "name", "target", "status"),
     [
-        ({"nama_file": "CV Sample 3.pdf", "tujuan": "gagal"}, 200),
-        ({"nama_file": "../rahasia.pdf", "tujuan": "gagal"}, 422),
-        ({"nama_file": "catatan.txt", "tujuan": "gagal"}, 422),
-        ({"nama_file": "CV Sample 3.pdf", "tujuan": "lain"}, 422),
-        ({"nama_file": "tidak-ada.pdf", "tujuan": "diproses"}, 404),
+        (JA, "CV Sample 3.pdf", "gagal", 200),
+        (JA, "../rahasia.pdf", "gagal", 422),
+        (JA, "catatan.txt", "gagal", 422),
+        (JA, "CV Sample 3.pdf", "lain", 422),
+        (JA, "tidak-ada.pdf", "diproses", 404),
+        ("../junior_architect", "CV Sample 3.pdf", "gagal", 422),
+        ("..", "rahasia.pdf", "gagal", 422),
+        ("junior_architect/..", "di root.pdf", "gagal", 422),
+        ("a/b", "x.pdf", "gagal", 422),
+        ("lain", "x.pdf", "gagal", 404),  # format sah, tetapi tidak ada di database
     ],
 )
-def test_endpoint_statuses(client, inbox: Path, body: dict, status: int) -> None:
-    response = client.post("/inbox/pindah", json=body, headers={"X-API-Key": KEY})
+def test_move_endpoint_statuses(client, inbox, vacancy, name, target, status) -> None:
+    response = post(client, {"lowongan_id": vacancy, "nama_file": name, "tujuan": target})
     assert response.status_code == status, response.text
     if status == 200:
-        assert response.json() == {"dipindah_ke": "gagal/CV Sample 3.pdf"}
-        assert (inbox / "gagal" / "CV Sample 3.pdf").is_file()
-    assert (inbox.parent / "rahasia.pdf").is_file() and (inbox / "catatan.txt").is_file()
+        assert response.json() == {"dipindah_ke": f"{JA}/gagal/CV Sample 3.pdf"}
+        assert (inbox / JA / "gagal" / "CV Sample 3.pdf").is_file()
+    assert untouched(inbox)
 
 
 def test_endpoint_without_inbox_config_returns_503() -> None:
     state = AppState(MemoryRepo(), KEY, lambda d: None, None, 60)
     with TestClient(create_app(state)) as c:
-        body = {"nama_file": "a.pdf", "tujuan": "gagal"}
-        assert c.post("/inbox/pindah", json=body, headers={"X-API-Key": KEY}).status_code == 503
+        body = {"lowongan_id": JA, "nama_file": "a.pdf", "tujuan": "gagal"}
+        assert post(c, body).status_code == 503

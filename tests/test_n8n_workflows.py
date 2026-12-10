@@ -68,13 +68,18 @@ def test_folder_runs_one_by_one_and_moves_files() -> None:
     assert loop["parameters"]["batchSize"] == 1
     [read] = nodes(workflow, "readWriteFile")
     assert read["typeVersion"] == 1  # v1.1 gagal bila inbox kosong
-    assert read["parameters"]["fileSelector"].startswith("/home/node/.n8n-files/inbox/")
-    targets = sorted(
-        p["value"]
-        for n in nodes(workflow, "httpRequest") if n["parameters"]["url"].endswith("/inbox/pindah")
-        for p in n["parameters"]["bodyParameters"]["parameters"] if p["name"] == "tujuan"
-    )  # fmt: skip
-    assert targets == ["diproses", "gagal"]
+    assert read["parameters"]["fileSelector"] == "={{ $json.pola }}"
+    by_name = {n["name"]: n for n in workflow["nodes"]}
+    patterns = by_name["Pola baca"]["parameters"]["jsCode"]
+    assert "${ROOT}/*.{pdf,PDF}" in patterns and "${ROOT}/*/*.{pdf,PDF}" in patterns
+    moves = [n for n in nodes(workflow, "httpRequest")
+             if n["parameters"]["url"].endswith("/inbox/pindah")]  # fmt: skip
+    targets = []
+    for node in moves:
+        params = {p["name"]: p["value"] for p in node["parameters"]["bodyParameters"]["parameters"]}
+        assert set(params) == {"lowongan_id", "nama_file", "tujuan"}
+        targets.append(params["tujuan"])
+    assert sorted(targets) == ["diproses", "gagal"]
     used = {n["type"] for n in workflow["nodes"]}
     assert not used & {"n8n-nodes-base.executeCommand", "n8n-nodes-base.localFileTrigger"}
 
@@ -92,3 +97,18 @@ def test_link_credentials_by_type_and_name() -> None:
     )
     _, missing = link_credentials(workflow, [])
     assert len(missing) == len(refs)
+
+
+def test_folder_sorts_files_by_vacancy_subfolder() -> None:
+    """Root inbox dan subfolder yang bukan lowongan dilewati; lowongan = nama subfolder."""
+    workflow = load("intake_folder.json")
+    by_name = {n["name"]: n for n in workflow["nodes"]}
+    assert by_name["Daftar lowongan"]["parameters"]["url"] == "http://app:8000/inbox/lowongan"
+    code = by_name["Pilah berkas"]["parameters"]["jsCode"]
+    assert "berkas di root inbox" in code and "bukan id lowongan di database" in code
+    assert "lowongan_id: alasan ? null : rel" in code
+    flow = workflow["connections"]["Diproses?"]["main"]
+    assert flow[0][0]["node"] == "Satu per satu"
+    assert flow[1][0]["node"] == "Dilewati (lihat alasan)"
+    prep = by_name["Siapkan berkas"]["parameters"]["jsCode"]
+    assert "junior_architect" not in prep and "src.json.lowongan_id" in prep
