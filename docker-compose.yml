@@ -49,7 +49,7 @@ services:
       start_period: 180s
 
   n8n:
-    image: n8nio/n8n:latest
+    image: n8nio/n8n:2.48.7  # dikunci: workflow bergantung pada perilaku 2.48.x (lihat n8n/README.md)
     environment:
       GENERIC_TIMEZONE: Asia/Jakarta
       TZ: Asia/Jakarta

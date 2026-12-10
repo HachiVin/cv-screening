@@ -1,6 +1,6 @@
 # Workflow n8n
 
-n8n 2.48 berjalan di http://127.0.0.1:5679 (service `n8n` di docker-compose).
+n8n 2.48.7 (image dikunci di docker-compose.yml) berjalan di http://127.0.0.1:5679 (service `n8n` di docker-compose).
 
 | File | Workflow | Pemicu |
 | --- | --- | --- |
