@@ -143,3 +143,15 @@ def test_form_accepts_docx_and_explains_unreadable_files() -> None:
     assert "statusCode === 422 ? 4" in by_name["Hasil"]["parameters"]["output"]
     message = by_name["Berkas tidak terbaca"]["parameters"]["completionMessage"]
     assert "PDF atau DOCX" in message and "skor" not in message.lower()
+
+
+def test_retention_runs_daily_with_api_key_credential() -> None:
+    workflow = load("retensi_harian.json")
+    [trigger] = nodes(workflow, "scheduleTrigger")
+    [rule] = trigger["parameters"]["rule"]["interval"]
+    assert rule["field"] == "days" and rule["daysInterval"] == 1
+    [call] = nodes(workflow, "httpRequest")
+    params = call["parameters"]
+    assert (params["method"], params["url"]) == ("POST", "http://app:8000/retensi/jalankan")
+    assert call["credentials"] == {"httpHeaderAuth": {"name": "cv-screening-api"}}
+    assert workflow["connections"][trigger["name"]]["main"][0][0]["node"] == call["name"]

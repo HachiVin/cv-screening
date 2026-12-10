@@ -108,3 +108,16 @@ CREATE TABLE IF NOT EXISTS jejak_langkah (
 
 CREATE INDEX IF NOT EXISTS jejak_langkah_kandidat ON jejak_langkah (kandidat_id);
 CREATE INDEX IF NOT EXISTS skor_kategori ON skor (kategori, total DESC);
+
+-- Jejak penghapusan data kandidat (manual oleh HR atau retensi otomatis).
+-- TANPA data pribadi: tidak ada nama, nama file, kontak, atau isi CV.
+-- kandidat_id sengaja tanpa FK karena kandidatnya sudah dihapus.
+CREATE TABLE IF NOT EXISTS audit_hapus (
+    id            bigserial PRIMARY KEY,
+    kandidat_id   bigint NOT NULL,
+    lowongan_id   text NOT NULL,
+    dihapus_pada  timestamptz NOT NULL DEFAULT now(),
+    oleh          text NOT NULL CHECK (btrim(oleh) <> ''),
+    alasan        text NOT NULL CHECK (btrim(alasan) <> ''),
+    jenis         text NOT NULL CHECK (jenis IN ('manual', 'retensi'))
+);

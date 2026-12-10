@@ -218,6 +218,19 @@ def validate_decision(form: dict[str, str]) -> tuple[dict, list[str]]:
     return decision, errors
 
 
+def validate_deletion(kandidat_id: int, form: dict[str, str]) -> tuple[dict, list[str]]:
+    """Isian hapus data: ID diketik ulang, nama peninjau dan alasan wajib."""
+    cleaned = {k: (form.get(k) or "").strip() for k in ("konfirmasi_id", "oleh", "alasan")}
+    errors = []
+    if cleaned["konfirmasi_id"] != str(kandidat_id):
+        errors.append(f"ID kandidat tidak cocok. Ketik {kandidat_id} untuk konfirmasi.")
+    if not cleaned["oleh"]:
+        errors.append("Nama peninjau wajib diisi.")
+    if not cleaned["alasan"]:
+        errors.append("Alasan wajib diisi.")
+    return cleaned, errors
+
+
 # ---------------------------------------------------------------- CSV
 
 CSV_COLUMNS = [

@@ -39,6 +39,9 @@ class Repository(Protocol):
     def get_candidate(self, kandidat_id: int) -> dict | None: ...
     def add_decision(self, kandidat_id: int, decision: dict) -> None: ...
     def list_vacancies(self) -> list[dict]: ...
+    def deletion_target(self, kandidat_id: int) -> dict | None: ...
+    def delete_candidate(self, kandidat_id: int, oleh: str, alasan: str, jenis: str) -> bool: ...
+    def expired_candidates(self, days: int) -> list[int]: ...
 
 
 def _plain(value: Any) -> Any:
@@ -172,6 +175,46 @@ class PostgresRepository:
         """Simpan jejak langkah."""
         with self._connect() as conn:
             _insert_steps(conn, kandidat_id, steps)
+
+    # ------------------------------------------------------------ hapus data
+
+    def deletion_target(self, kandidat_id: int) -> dict | None:
+        """Data yang dibutuhkan untuk mencari berkas kandidat (CV di inbox, cache LLM)."""
+        with self._connect() as conn:
+            return conn.execute(
+                """SELECT k.id, k.lowongan_id, k.status, k.file_sha256,
+                          e.teks_tersamar, p.nama_file
+                   FROM kandidat k
+                   LEFT JOIN ekstraksi e ON e.kandidat_id = k.id
+                   LEFT JOIN pribadi.data_pribadi p ON p.kandidat_id = k.id
+                   WHERE k.id = %s""",
+                (kandidat_id,),
+            ).fetchone()
+
+    def delete_candidate(self, kandidat_id: int, oleh: str, alasan: str, jenis: str) -> bool:
+        """Hapus kandidat dari semua tabel (CASCADE) dan catat audit, dalam satu transaksi."""
+        with self._connect() as conn:
+            row = conn.execute(
+                "DELETE FROM kandidat WHERE id = %s RETURNING lowongan_id", (kandidat_id,)
+            ).fetchone()
+            if row is None:
+                return False
+            conn.execute(
+                "INSERT INTO audit_hapus (kandidat_id, lowongan_id, oleh, alasan, jenis) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (kandidat_id, row["lowongan_id"], oleh, alasan, jenis),
+            )
+        return True
+
+    def expired_candidates(self, days: int) -> list[int]:
+        """ID kandidat yang diterima lebih dari `days` hari yang lalu."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT id FROM kandidat WHERE diterima_pada < now() - make_interval(days => %s) "
+                "ORDER BY id",
+                (days,),
+            ).fetchall()
+        return [int(r["id"]) for r in rows]
 
     def failure_notified(self, kandidat_id: int) -> bool:
         """True bila notifikasi "gagal diproses" sudah pernah terkirim untuk kandidat ini."""

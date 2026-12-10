@@ -33,6 +33,7 @@ class AppSettings:
     inbox_dir: Path | None = None  # folder intake n8n (simulasi ekspor JobStreet)
     dashboard_user: str = field(default="", repr=False)  # login dashboard; kosong = 503
     dashboard_password: str = field(default="", repr=False)
+    retention_days: int | None = None  # RETENSI_HARI; kosong = retensi nonaktif
 
 
 def _require(*names: str) -> None:
@@ -61,7 +62,18 @@ def load_app_settings() -> AppSettings:
         inbox_dir=Path(inbox) if (inbox := os.getenv("INBOX_DIR")) else None,
         dashboard_user=os.getenv("DASHBOARD_USER", ""),
         dashboard_password=os.getenv("DASHBOARD_PASSWORD", ""),
+        retention_days=parse_retention_days(os.getenv("RETENSI_HARI", "")),
     )
+
+
+def parse_retention_days(value: str) -> int | None:
+    """RETENSI_HARI: kosong = nonaktif (tidak ada angka bawaan). Selain itu bilangan bulat >= 1."""
+    value = value.strip()
+    if not value:
+        return None
+    if not value.isdigit() or int(value) < 1:
+        raise RuntimeError("RETENSI_HARI harus bilangan bulat >= 1, atau kosong (nonaktif)")
+    return int(value)
 
 
 def load_dingtalk_config():

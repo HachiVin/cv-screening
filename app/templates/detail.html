@@ -162,4 +162,27 @@
   </script>
 </section>
 {% endif %}
+
+<section class="card" id="hapus">
+  <h2>Hapus data kandidat</h2>
+  <p class="small">Menghapus kandidat ini dari semua tabel (termasuk data pribadi, hasil penilaian, keputusan HR, dan jejak langkah), cache LLM-nya, serta berkas CV-nya di inbox. Tidak bisa dibatalkan. Yang tersisa hanya catatan audit: ID kandidat, lowongan, waktu, peninjau, dan alasan.</p>
+  {% if hapus_errors %}<div class="error"><ul class="flags">{% for e in hapus_errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+  <form method="post" action="/kandidat/{{ kandidat.id }}/hapus" style="margin-top:12px">
+    <div class="grid2">
+      <div>
+        <label for="konfirmasi_id">Ketik ulang ID kandidat ({{ kandidat.id }}) untuk konfirmasi</label>
+        <input type="text" id="konfirmasi_id" name="konfirmasi_id" inputmode="numeric" autocomplete="off" required>
+        <div style="margin-top:8px">
+          <label for="hapus-oleh">Nama peninjau</label>
+          <input type="text" id="hapus-oleh" name="oleh" value="{{ hapus_form.oleh or '' }}" required>
+        </div>
+      </div>
+      <div>
+        <label for="hapus-alasan">Alasan (wajib; jangan tulis data pribadi kandidat)</label>
+        <textarea id="hapus-alasan" name="alasan" required>{{ hapus_form.alasan or '' }}</textarea>
+      </div>
+    </div>
+    <p><button type="submit" class="danger">Hapus data kandidat</button></p>
+  </form>
+</section>
 {% endblock %}

@@ -158,6 +158,16 @@ Ambang 70/50 adalah usulan awal; dievaluasi terhadap ranking referensi.
 - HR bisa menyetujui, menolak, atau mengubah kategori; setiap keputusan HR
   dicatat beserta alasannya.
 - CV contoh dari perusahaan tidak di-commit ke repo.
+- Hapus data kandidat: HR menghapus dari halaman detail dengan mengetik ulang
+  ID kandidat, nama peninjau, dan alasan. Yang dihapus: semua tabel (termasuk
+  pribadi.data_pribadi, hasil penilaian, keputusan HR, jejak langkah), cache
+  LLM kandidat, dan berkas CV-nya di `data/inbox/<lowongan>/diproses` dan
+  `gagal`. Yang tersisa hanya audit tanpa data pribadi: ID kandidat, lowongan,
+  waktu, peninjau, alasan, jenis (manual/retensi).
+- Retensi: RETENSI_HARI di .env. Kosong = nonaktif (masa simpan diputuskan
+  HR/legal; tidak ada angka bawaan). Bila diisi, kandidat yang diterima lebih
+  dari N hari lalu dihapus dengan cara yang sama, lewat workflow n8n
+  "Retensi Harian" (sekali sehari, POST /retensi/jalankan dengan API key).
 
 ## 8. Evaluasi
 

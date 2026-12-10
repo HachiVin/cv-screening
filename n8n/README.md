@@ -5,9 +5,10 @@ n8n 2.48.7 (image dikunci di docker-compose.yml) berjalan di http://127.0.0.1:56
 | File | Workflow | Pemicu |
 | --- | --- | --- |
 | `workflows/intake_form.json` | Intake Form | Form Trigger, http://127.0.0.1:5679/form/lamaran-cv |
+| `workflows/retensi_harian.json` | Retensi Harian | Schedule Trigger sekali sehari pukul 02.00 WIB, `POST /retensi/jalankan`. Tidak menghapus apa pun bila `RETENSI_HARI` kosong |
 | `workflows/intake_folder.json` | Intake Folder | Schedule Trigger tiap menit, membaca `data/inbox/<id_lowongan>/*.pdf` dan `*.docx` |
 
-Keduanya memanggil app lewat jaringan internal compose (`http://app:8000`).
+Semuanya memanggil app lewat jaringan internal compose (`http://app:8000`).
 
 ## Folder inbox (simulasi ekspor JobStreet)
 

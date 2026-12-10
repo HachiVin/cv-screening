@@ -26,6 +26,7 @@ class MemoryRepo:
         self.results: dict[int, PipelineResult] = {}
         self.steps: dict[int, list[StepLog]] = {}
         self.decisions: list[dict] = []
+        self.deletions: list[dict] = []  # audit_hapus
         self._clock = datetime(2026, 12, 10, 1, 0, tzinfo=UTC)
 
     def _now(self) -> datetime:
@@ -45,7 +46,7 @@ class MemoryRepo:
         return None
 
     def create_candidate(self, lowongan_id: str, sumber: str, file_sha256: str) -> int:
-        cid = len(self.candidates) + 1
+        cid = max([*self.candidates, *(d["kandidat_id"] for d in self.deletions), 0]) + 1
         self.candidates[cid] = {
             "id": cid, "lowongan_id": lowongan_id, "sumber": sumber, "file_sha256": file_sha256,
             "diterima_pada": self._now(), "status": "diproses", "error": None,
@@ -110,6 +111,39 @@ class MemoryRepo:
     def list_vacancies(self) -> list[dict]:
         return [{"id": "junior_architect", "nama": CRITERIA.lowongan, "kriteria": CRITERIA,
                  "diperbarui": self._clock}]  # fmt: skip
+
+    # ------------------------------------------------------------ hapus data
+
+    def deletion_target(self, kandidat_id: int) -> dict | None:
+        cand = self.candidates.get(kandidat_id)
+        if cand is None:
+            return None
+        rows = self.rows.get(kandidat_id, {})
+        return {
+            "id": kandidat_id, "lowongan_id": cand["lowongan_id"], "status": cand["status"],
+            "file_sha256": cand["file_sha256"],
+            "teks_tersamar": (rows.get("ekstraksi") or {}).get("teks_tersamar"),
+            "nama_file": (rows.get(PERSONAL_TABLE) or {}).get("nama_file"),
+        }  # fmt: skip
+
+    def delete_candidate(self, kandidat_id: int, oleh: str, alasan: str, jenis: str) -> bool:
+        if not oleh.strip() or not alasan.strip() or jenis not in ("manual", "retensi"):
+            raise ValueError("audit tidak valid")  # meniru CHECK di database
+        cand = self.candidates.pop(kandidat_id, None)
+        if cand is None:
+            return False
+        for store in (self.rows, self.personal, self.results, self.steps):
+            store.pop(kandidat_id, None)
+        self.decisions = [d for d in self.decisions if d["kandidat_id"] != kandidat_id]
+        self.deletions.append({
+            "kandidat_id": kandidat_id, "lowongan_id": cand["lowongan_id"],
+            "dihapus_pada": self._now(), "oleh": oleh, "alasan": alasan, "jenis": jenis,
+        })  # fmt: skip
+        return True
+
+    def expired_candidates(self, days: int) -> list[int]:
+        limit = self._clock - timedelta(days=days)
+        return sorted(cid for cid, c in self.candidates.items() if c["diterima_pada"] < limit)
 
 
 def _jsonish(decision: dict) -> dict:

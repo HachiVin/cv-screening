@@ -1,6 +1,6 @@
 """Dashboard HR: daftar kandidat, detail, keputusan HR, kriteria (hanya baca), ekspor CSV.
 
-Tanpa login: port app hanya dibuka di 127.0.0.1 (PRD 2: login di luar PoC).
+Semua halaman di sini memerlukan login HTTP Basic (app/auth.py).
 Data pribadi asli tampil di sini untuk HR, tetapi tidak pernah dikirim ke LLM.
 """
 
@@ -14,6 +14,7 @@ from fastapi.templating import Jinja2Templates
 
 from app import views
 from app.auth import require_same_origin
+from screening.deletion import delete_candidate_data
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -31,11 +32,13 @@ def _repo(request: Request):
 
 
 @router.get("/", response_class=HTMLResponse)
-def index(request: Request, kategori: str = "", tanda: str = "", urut: str = "skor_turun"):
+def index(request: Request, kategori: str = "", tanda: str = "", urut: str = "skor_turun",
+          dihapus: str = ""):  # fmt: skip
     """Daftar kandidat dengan filter kategori/tanda dan urutan skor."""
     done, other = views.candidate_rows(_repo(request).list_candidates(), kategori, tanda, urut)
     return templates.TemplateResponse(request, "index.html", {
         "kandidat": done, "lainnya": other, "kategori": kategori, "tanda": tanda, "urut": urut,
+        "dihapus": dihapus if dihapus.isdigit() else "",
     })  # fmt: skip
 
 
@@ -62,12 +65,34 @@ async def decide(request: Request, kandidat_id: int):
     return RedirectResponse(f"/kandidat/{kandidat_id}#keputusan", status_code=303)
 
 
+@router.post("/kandidat/{kandidat_id}/hapus", dependencies=[Depends(require_same_origin)])
+async def delete(request: Request, kandidat_id: int):
+    """Hapus data kandidat dari semua tabel, cache LLM, dan inbox; catat audit."""
+    form = {k: str(v) for k, v in (await request.form()).items()}
+    cleaned, errors = views.validate_deletion(kandidat_id, form)
+    target = _repo(request).deletion_target(kandidat_id)
+    if target is None:
+        raise HTTPException(404, "kandidat tidak ditemukan")
+    if target["status"] == "diproses":
+        errors.append("Kandidat masih diproses. Coba lagi setelah selesai.")
+    if errors:
+        return _render_detail(request, kandidat_id, hapus_errors=errors, hapus_form=cleaned,
+                              status_code=422)  # fmt: skip
+    state = request.app.state.deps
+    delete_candidate_data(state.repo, state.file_locations, kandidat_id,
+                          cleaned["oleh"], cleaned["alasan"])  # fmt: skip
+    return RedirectResponse(f"/?dihapus={kandidat_id}", status_code=303)
+
+
 def _render_detail(request: Request, kandidat_id: int, errors: list[str] | None = None,
-                   form: dict | None = None, status_code: int = 200) -> HTMLResponse:  # fmt: skip
+                   form: dict | None = None, status_code: int = 200,
+                   hapus_errors: list[str] | None = None,
+                   hapus_form: dict | None = None) -> HTMLResponse:  # fmt: skip
     detail_data = _repo(request).get_candidate(kandidat_id)
     if detail_data is None:
         raise HTTPException(404, "kandidat tidak ditemukan")
-    context = {**views.detail_view(detail_data), "errors": errors or [], "form": form or {}}
+    context = {**views.detail_view(detail_data), "errors": errors or [], "form": form or {},
+               "hapus_errors": hapus_errors or [], "hapus_form": hapus_form or {}}  # fmt: skip
     return templates.TemplateResponse(request, "detail.html", context, status_code=status_code)
 
 

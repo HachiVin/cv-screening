@@ -4,6 +4,7 @@
 {% block content %}
 <h1>Kandidat</h1>
 <p class="sub">Skor dan kategori dihitung oleh sistem; keputusan akhir ada di tangan HR.</p>
+{% if dihapus %}<p class="notice">Data kandidat #{{ dihapus }} sudah dihapus.</p>{% endif %}
 
 <section class="card">
   <form class="filters" method="get" action="/">

@@ -118,6 +118,7 @@ Isi `.env` sendiri. File ini ada di `.gitignore` dan tidak boleh di-commit.
 | `INGEST_API_KEY` | String acak panjang. Dipakai n8n sebagai header `X-API-Key`. |
 | `DATABASE_URL` | Hanya untuk perintah di host: `postgresql://cv:<sandi>@127.0.0.1:5433/cv_screening` |
 | `DINGTALK_WEBHOOK_URL`, `DINGTALK_SECRET` | Opsional, lihat langkah 5. Kosong = notifikasi dilewati. |
+| `RETENSI_HARI` | Opsional. Kosong = retensi nonaktif (tidak ada angka bawaan; diputuskan HR/legal). Diisi N = kandidat lebih tua dari N hari dihapus setiap hari. |
 | `DASHBOARD_USER`, `DASHBOARD_PASSWORD` | Login dashboard (HTTP Basic). Wajib: bila salah satu kosong, dashboard menjawab 503. |
 | `DASHBOARD_URL` | Opsional. Alamat dashboard untuk tautan di notifikasi (bawaan `http://127.0.0.1:8200`). |
 | `PIPELINE_TIMEOUT`, `LLM_CACHE_DIR`, `INBOX_DIR` | Opsional, biarkan kosong |
@@ -195,6 +196,15 @@ Aturan notifikasi (PRD 2):
   - HR bisa menyetujui, menolak, atau mengubah kategori. Nama peninjau dan
     alasan wajib diisi, dan skor sistem tidak berubah.
   - Kriteria lowongan (hanya baca): http://127.0.0.1:8200/kriteria
+  - **Hapus data kandidat** (bagian bawah halaman detail): ketik ulang ID
+    kandidat, isi nama peninjau dan alasan. Menghapus semua tabel (termasuk data
+    pribadi), cache LLM kandidat, dan CV-nya di `data/inbox/<lowongan>/diproses`
+    dan `gagal`. Tersisa audit di tabel `audit_hapus` tanpa data pribadi.
+- **Retensi:** bila `RETENSI_HARI` diisi, workflow n8n "Retensi Harian"
+  (pukul 02.00 WIB) memanggil `POST /retensi/jalankan` (API key) dan menghapus
+  kandidat yang lebih tua dari N hari dengan cara yang sama. Kosong = nonaktif.
+  Catatan mode cache: menghapus kandidat ikut menghapus cache LLM-nya di
+  `data/samples/`, jadi uji ulang CV itu akan memanggil Groq lagi.
 - **Ekspor CSV:** http://127.0.0.1:8200/ekspor.csv. Berisi nama, tanpa kontak.
 
 ## Menambah lowongan
@@ -216,6 +226,11 @@ Langkah lengkapnya ada di [n8n/README.md](n8n/README.md#menambah-lowongan-baru).
 .venv\Scripts\python -m pytest      # test otomatis; tidak butuh .env, Docker, atau Groq
 .venv\Scripts\ruff check .
 ```
+
+`tests/test_deletion_postgres.py` menguji hapus data di Postgres sungguhan dan
+hanya berjalan bila `TEST_DATABASE_URL` menunjuk database khusus uji yang
+namanya berakhiran `_test` (isinya dikosongkan oleh test), misalnya
+`cv_screening_test` di container Postgres yang sama.
 
 **Uji end-to-end lewat API.** App harus berjalan. Perintah ini membaca
 `INGEST_API_KEY` dari `.env` tanpa mencetaknya.
@@ -259,12 +274,13 @@ karena berisi data pribadi dan dokumen internal.
 
 ```
 screening/          pipeline: pdf_reader, docx_reader, pii, extract, assess, experience,
-                    scoring, embed, notify, pipeline, db, config, e2e, stability
-app/                FastAPI: main (/ingest), inbox (/inbox/pindah), dashboard, views
+                    scoring, embed, notify, deletion, pipeline, db, config, e2e, stability
+app/                FastAPI: main (/ingest, /retensi/jalankan), inbox (/inbox/pindah),
+                    auth (login), dashboard, views
 app/templates/      halaman dashboard (Jinja2)
 criteria/           kriteria lowongan (JSON)
 sql/schema.sql      skema database; data pribadi di skema `pribadi`
-n8n/workflows/      workflow Intake Form dan Intake Folder (tanpa kredensial)
+n8n/workflows/      workflow Intake Form, Intake Folder, Retensi Harian (tanpa kredensial)
 n8n/import_workflows.py
 tests/              test otomatis (data rekaan)
 data/samples/       CV contoh dan cache LLM (tidak di-commit)
@@ -291,4 +307,7 @@ PRD.md, EVALUASI.md
 - **Login dashboard:** password dibandingkan waktu-konstan (`secrets.compare_digest`
   atas hash), dan POST dashboard dari situs lain (Origin/Referer berbeda) ditolak
   karena browser mengirim Basic Auth secara otomatis.
+- **Hapus data dan retensi:** lihat "Cara memakai". POST hapus wajib login,
+  konfirmasi ID, dan asal yang sama (Origin/Referer). `/retensi/jalankan` wajib
+  `X-API-Key`.
 - **Data contoh:** CV contoh tidak pernah di-commit.

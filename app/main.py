@@ -27,6 +27,7 @@ from app.dashboard import router as dashboard_router
 from app.inbox import router as inbox_router
 from app.views import display_name
 from screening.db import Repository
+from screening.deletion import FileLocations, run_retention
 from screening.embed import Embedder
 from screening.extract import DeadlineExceededError, LlmClient, QuotaExceededError
 from screening.notify import (
@@ -69,6 +70,12 @@ class AppState:
     notifier: DingTalkNotifier = field(
         default_factory=lambda: DingTalkNotifier(DingTalkConfig())  # tidak dikonfigurasi
     )
+    retention_days: int | None = None  # None = retensi nonaktif
+
+    @property
+    def file_locations(self) -> FileLocations:
+        """Folder berkas yang ikut dibersihkan saat data kandidat dihapus."""
+        return FileLocations(self.cache_dir, self.inbox_dir)
 
 
 def create_app(state: AppState | None = None) -> FastAPI:
@@ -89,6 +96,8 @@ def create_app(state: AppState | None = None) -> FastAPI:
     app.add_api_route("/health", health, methods=["GET"])
     app.add_api_route("/ingest", ingest, methods=["POST"], dependencies=[Depends(require_api_key)])
     app.include_router(inbox_router, dependencies=[Depends(require_api_key)])
+    app.add_api_route("/retensi/jalankan", run_retention_now, methods=["POST"],
+                      dependencies=[Depends(require_api_key)])  # fmt: skip
     app.include_router(dashboard_router, dependencies=[Depends(require_dashboard_login)])
     return app
 
@@ -112,11 +121,24 @@ def _production_state() -> AppState:
 
     dingtalk = load_dingtalk_config()
     log.info("notifikasi DingTalk: %s", "aktif" if dingtalk.configured else "tidak dikonfigurasi")
+    log.info("retensi: %s", f"{settings.retention_days} hari" if settings.retention_days
+             else "nonaktif")  # fmt: skip
     return AppState(
         repo, settings.ingest_api_key, factory, embedder, settings.pipeline_timeout,
         settings.llm_cache_dir, settings.inbox_dir, settings.dashboard_user,
         settings.dashboard_password, DingTalkNotifier(dingtalk),
+        retention_days=settings.retention_days,
     )  # fmt: skip
+
+
+def run_retention_now(request: Request) -> dict:
+    """Jalankan retensi (dipanggil workflow n8n "Retensi Harian"). Kosong = nonaktif."""
+    state = deps(request)
+    deleted = run_retention(state.repo, state.file_locations, state.retention_days)
+    if deleted:
+        log.info("retensi: %d kandidat dihapus", len(deleted))
+    return {"aktif": state.retention_days is not None, "hari": state.retention_days,
+            "dihapus": len(deleted), "kandidat_id": deleted}  # fmt: skip
 
 
 def deps(request: Request) -> AppState:

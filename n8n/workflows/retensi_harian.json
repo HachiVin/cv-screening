@@ -1,0 +1,72 @@
+{
+  "id": "cvRetensiHarian01",
+  "name": "Retensi Harian",
+  "active": false,
+  "nodes": [
+    {
+      "id": "7a2d3b20-0003-4c4e-9a03-000000000001",
+      "name": "Tiap hari 02.00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "days",
+              "daysInterval": 1,
+              "triggerAtHour": 2
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "7a2d3b20-0003-4c4e-9a03-000000000002",
+      "name": "Jalankan retensi",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        260,
+        0
+      ],
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "cv-screening-api"
+        }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "http://app:8000/retensi/jalankan",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 300000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Tiap hari 02.00": {
+      "main": [
+        [
+          {
+            "node": "Jalankan retensi",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all"
+  },
+  "pinData": {},
+  "tags": []
+}
