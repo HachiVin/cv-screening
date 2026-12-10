@@ -17,7 +17,10 @@ Masuk:
   JobStreet). Satu pipeline untuk semua sumber.
 - Baca CV (PDF atau DOCX), samarkan data pribadi, ekstraksi terstruktur, saring, nilai,
   ranking, kategori, alasan, dan tanda konfirmasi.
-- Dashboard web (FastAPI + HTML) dan ekspor CSV.
+- Dashboard web (FastAPI + HTML) dan ekspor CSV, dengan login HTTP Basic
+  (satu akun HR dari DASHBOARD_USER dan DASHBOARD_PASSWORD di .env). Bila
+  belum diisi, dashboard menjawab 503 dan tidak pernah terbuka tanpa login.
+  /ingest tetap memakai API key; /health terbuka.
 - Notifikasi per kandidat ke grup DingTalk HR (custom robot webhook, keamanan
   Additional Signature):
   - Dikirim untuk Shortlist, Perlu ditinjau, Tidak lolos yang bertanda
@@ -37,7 +40,8 @@ Tidak masuk (disebut di presentasi sebagai pengembangan):
 - Intake dari email (sumber A) dan API resmi job portal.
 - Scraping job portal: sengaja ditolak (melanggar ketentuan portal, data
   pribadi tanpa jalur resmi).
-- Login dan hak akses dashboard, deploy produksi, multi-lowongan paralel.
+- Hak akses per peran dan akun per pengguna, HTTPS/deploy produksi,
+  multi-lowongan paralel.
 
 ## 3. Alur
 

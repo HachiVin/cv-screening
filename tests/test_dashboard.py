@@ -16,6 +16,8 @@ from tests.memory_repo import MemoryRepo
 from tests.test_api import EXTRACTION_JSON, KEY, FakeEmbedder, make_pdf
 from tests.test_assess import CV, IDS, answer
 
+HR_USER, HR_PASSWORD = "hr-uji", "sandi-uji-rekaan"
+
 
 def bad_quote_answer() -> str:
     """Penilaian dengan kutipan kompetensi yang tidak ada di CV (harus ditolak)."""
@@ -47,8 +49,10 @@ class Client:
 def app_client():
     repo = MemoryRepo()
     Client.quota = False
-    state = AppState(repo, KEY, lambda deadline: Client(), FakeEmbedder(), pipeline_timeout=60)
+    state = AppState(repo, KEY, lambda deadline: Client(), FakeEmbedder(), pipeline_timeout=60,
+                     dashboard_user=HR_USER, dashboard_password=HR_PASSWORD)  # fmt: skip
     with TestClient(create_app(state)) as client:
+        client.auth = (HR_USER, HR_PASSWORD)
         ok = client.post("/ingest", headers={"X-API-Key": KEY},
                          data={"lowongan_id": "junior_architect", "sumber": "form"},
                          files={"file": ("cv.pdf", make_pdf(CV))})  # fmt: skip
@@ -205,3 +209,82 @@ def test_index_rank_column_and_id_on_detail(app_client) -> None:
     html = client.get("/").text
     assert ">No.</th>" in html and '<td class="num">1</td>' in html
     assert "ID kandidat 1" in client.get("/kandidat/1").text
+
+
+# ---------------------------------------------------------------- login (Basic Auth)
+
+PROTECTED = ["/", "/kandidat/1", "/kriteria", "/ekspor.csv"]
+
+
+@pytest.mark.parametrize("path", PROTECTED)
+def test_dashboard_requires_login(app_client, path: str) -> None:
+    client, _ = app_client
+    anonymous = TestClient(client.app)  # tanpa login sama sekali
+    responses = [anonymous.get(path)] + [
+        client.get(path, auth=auth)
+        for auth in ((HR_USER, "salah"), ("orang-lain", HR_PASSWORD), ("", ""))
+    ]
+    for response in responses:
+        assert response.status_code == 401, path
+        assert response.headers["www-authenticate"].startswith("Basic")
+    assert client.get(path).status_code == 200
+
+
+def test_post_decision_requires_login(app_client) -> None:
+    client, repo = app_client
+    body = {"keputusan": "setuju", "oleh": "Rani", "alasan": "cocok"}
+    assert TestClient(client.app).post("/kandidat/1/keputusan", data=body).status_code == 401
+    assert not [d for d in repo.decisions if d["kandidat_id"] == 1]
+
+
+def test_health_open_and_ingest_uses_api_key_not_login(app_client) -> None:
+    client, _ = app_client
+    anonymous = TestClient(client.app)
+    Client.quota = False
+    assert anonymous.get("/health").status_code == 200
+    assert anonymous.post("/ingest", data={"lowongan_id": "x", "sumber": "form"},
+                          files={"file": ("a.pdf", b"x")}).status_code == 401  # fmt: skip
+    response = anonymous.post("/ingest", headers={"X-API-Key": KEY},
+                              data={"lowongan_id": "junior_architect", "sumber": "form"},
+                              files={"file": ("cv.pdf", make_pdf(CV))})  # fmt: skip
+    assert response.status_code == 200  # cukup API key, tanpa Basic Auth
+
+
+@pytest.mark.parametrize(("user", "password"), [("", ""), ("hr", ""), ("", "sandi")])
+def test_dashboard_503_when_login_not_configured(user: str, password: str) -> None:
+    state = AppState(MemoryRepo(), KEY, lambda d: None, None, 60,
+                     dashboard_user=user, dashboard_password=password)  # fmt: skip
+    with TestClient(create_app(state)) as client:
+        client.auth = ("hr", "sandi")
+        for path in PROTECTED:
+            response = client.get(path)
+            assert response.status_code == 503 and "login belum dikonfigurasi" in response.text
+        assert client.get("/health").status_code == 200
+
+
+@pytest.mark.parametrize(
+    "headers",
+    [{"Origin": "http://evil.test"}, {"Referer": "http://evil.test/form"}, {"Origin": "null"}],
+)
+def test_cross_site_post_rejected(app_client, headers: dict) -> None:
+    client, _ = app_client
+    body = {"keputusan": "setuju", "oleh": "Rani", "alasan": "cocok"}
+    assert client.post("/kandidat/1/keputusan", data=body, headers=headers).status_code == 403
+
+
+def test_same_origin_post_allowed(app_client) -> None:
+    client, _ = app_client
+    body = {"keputusan": "setuju", "oleh": "Rani", "alasan": "cocok"}
+    headers = {"Origin": "http://testserver", "Referer": "http://testserver/kandidat/1"}
+    response = client.post("/kandidat/1/keputusan", data=body, headers=headers,
+                           follow_redirects=False)  # fmt: skip
+    assert response.status_code == 303
+
+
+def test_password_compared_in_constant_time() -> None:
+    import inspect
+
+    from app import auth
+
+    source = inspect.getsource(auth)
+    assert "secrets.compare_digest" in source and "user_ok & password_ok" in source

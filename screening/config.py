@@ -31,6 +31,8 @@ class AppSettings:
     llm_cache_dir: Path | None = None  # mode pengembangan: pakai cache file LLM
     criteria_dir: Path = ROOT / "criteria"
     inbox_dir: Path | None = None  # folder intake n8n (simulasi ekspor JobStreet)
+    dashboard_user: str = field(default="", repr=False)  # login dashboard; kosong = 503
+    dashboard_password: str = field(default="", repr=False)
 
 
 def _require(*names: str) -> None:
@@ -57,6 +59,8 @@ def load_app_settings() -> AppSettings:
         llm_cache_dir=Path(cache) if cache else None,
         criteria_dir=Path(os.getenv("CRITERIA_DIR", ROOT / "criteria")),
         inbox_dir=Path(inbox) if (inbox := os.getenv("INBOX_DIR")) else None,
+        dashboard_user=os.getenv("DASHBOARD_USER", ""),
+        dashboard_password=os.getenv("DASHBOARD_PASSWORD", ""),
     )
 
 

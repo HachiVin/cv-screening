@@ -118,6 +118,7 @@ Isi `.env` sendiri. File ini ada di `.gitignore` dan tidak boleh di-commit.
 | `INGEST_API_KEY` | String acak panjang. Dipakai n8n sebagai header `X-API-Key`. |
 | `DATABASE_URL` | Hanya untuk perintah di host: `postgresql://cv:<sandi>@127.0.0.1:5433/cv_screening` |
 | `DINGTALK_WEBHOOK_URL`, `DINGTALK_SECRET` | Opsional, lihat langkah 5. Kosong = notifikasi dilewati. |
+| `DASHBOARD_USER`, `DASHBOARD_PASSWORD` | Login dashboard (HTTP Basic). Wajib: bila salah satu kosong, dashboard menjawab 503. |
 | `DASHBOARD_URL` | Opsional. Alamat dashboard untuk tautan di notifikasi (bawaan `http://127.0.0.1:8200`). |
 | `PIPELINE_TIMEOUT`, `LLM_CACHE_DIR`, `INBOX_DIR` | Opsional, biarkan kosong |
 
@@ -186,7 +187,8 @@ Aturan notifikasi (PRD 2):
   - Berkas yang berhasil dipindah ke `diproses/`, yang gagal ke `gagal/`.
   - Berkas di root `data/inbox/` atau di subfolder yang bukan id lowongan
     tidak diproses.
-- **Dashboard:** http://127.0.0.1:8200
+- **Dashboard:** http://127.0.0.1:8200 (login dengan `DASHBOARD_USER` /
+  `DASHBOARD_PASSWORD`; berlaku juga untuk `/ekspor.csv`)
   - Daftar kandidat dengan peringkat, filter, dan urutan.
   - Detail: gerbang, rincian skor, label pekerjaan beserta kutipannya,
     kompetensi, tanda, dan kemiripan embedding (informasi).
@@ -284,5 +286,9 @@ PRD.md, EVALUASI.md
   `data/inbox/<id_lowongan>/` dan tujuan `diproses`/`gagal`. Path traversal
   ditolak.
 - **Belum untuk produksi:** dashboard dan form hanya untuk penggunaan lokal dan
-  belum memiliki login. Jangan dibuka ke jaringan publik.
+  hanya punya satu akun HR lewat HTTP Basic, tanpa HTTPS. Jangan dibuka ke
+  jaringan publik.
+- **Login dashboard:** password dibandingkan waktu-konstan (`secrets.compare_digest`
+  atas hash), dan POST dashboard dari situs lain (Origin/Referer berbeda) ditolak
+  karena browser mengirim Basic Auth secara otomatis.
 - **Data contoh:** CV contoh tidak pernah di-commit.

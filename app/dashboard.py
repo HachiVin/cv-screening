@@ -8,11 +8,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from app import views
+from app.auth import require_same_origin
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -44,7 +45,7 @@ def detail(request: Request, kandidat_id: int):
     return _render_detail(request, kandidat_id)
 
 
-@router.post("/kandidat/{kandidat_id}/keputusan")
+@router.post("/kandidat/{kandidat_id}/keputusan", dependencies=[Depends(require_same_origin)])
 async def decide(request: Request, kandidat_id: int):
     """Simpan keputusan HR. Alasan dan nama peninjau wajib; skor sistem tidak berubah."""
     form = {k: str(v) for k, v in (await request.form()).items()}

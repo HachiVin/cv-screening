@@ -22,6 +22,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
+from app.auth import require_dashboard_login
 from app.dashboard import router as dashboard_router
 from app.inbox import router as inbox_router
 from app.views import display_name
@@ -63,6 +64,8 @@ class AppState:
     pipeline_timeout: float
     cache_dir: Path | None = None
     inbox_dir: Path | None = None  # folder intake untuk /inbox/pindah
+    dashboard_user: str = field(default="", repr=False)  # kosong = dashboard 503
+    dashboard_password: str = field(default="", repr=False)
     notifier: DingTalkNotifier = field(
         default_factory=lambda: DingTalkNotifier(DingTalkConfig())  # tidak dikonfigurasi
     )
@@ -86,7 +89,7 @@ def create_app(state: AppState | None = None) -> FastAPI:
     app.add_api_route("/health", health, methods=["GET"])
     app.add_api_route("/ingest", ingest, methods=["POST"], dependencies=[Depends(require_api_key)])
     app.include_router(inbox_router, dependencies=[Depends(require_api_key)])
-    app.include_router(dashboard_router)
+    app.include_router(dashboard_router, dependencies=[Depends(require_dashboard_login)])
     return app
 
 
@@ -111,7 +114,8 @@ def _production_state() -> AppState:
     log.info("notifikasi DingTalk: %s", "aktif" if dingtalk.configured else "tidak dikonfigurasi")
     return AppState(
         repo, settings.ingest_api_key, factory, embedder, settings.pipeline_timeout,
-        settings.llm_cache_dir, settings.inbox_dir, DingTalkNotifier(dingtalk),
+        settings.llm_cache_dir, settings.inbox_dir, settings.dashboard_user,
+        settings.dashboard_password, DingTalkNotifier(dingtalk),
     )  # fmt: skip
 
 
