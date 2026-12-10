@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% block title %}Kriteria{% endblock %}
+{% block content %}
+<h1>Kriteria lowongan</h1>
+<p class="sub">Hanya baca. Kriteria diubah lewat file <code>criteria/*.json</code>, lalu dimuat ulang saat app dijalankan ulang.</p>
+
+{% for l in lowongan %}{% set k = l.kriteria %}
+<section class="card">
+  <h2>{{ k.lowongan }} <span class="small muted">({{ l.id }}, diperbarui {{ to_wib(l.diperbarui) }} WIB)</span></h2>
+
+  <div class="grid2">
+    <div>
+      <h2>Gerbang</h2>
+      <table>
+        <tr><td>Pengalaman: Lolos</td><td>bulan <code>relevan</code> ≥ {{ '%g' | format(k.gerbang.pengalaman.lolos_min_bulan_relevan) }}</td></tr>
+        <tr><td>Pengalaman: Perlu ditinjau</td><td><code>relevan</code> + <code>sebagian</code> ≥ {{ '%g' | format(k.gerbang.pengalaman.tinjau_min_bulan_relevan_plus_sebagian) }} bulan</td></tr>
+        <tr><td>Pengalaman: Gugur</td><td>di bawah itu</td></tr>
+        <tr><td>Jurusan</td><td>sesuai atau bidang terkait → Lolos; tidak tertulis → Perlu ditinjau; tidak terkait → Gugur, kecuali <code>relevan</code> ≥ {{ '%g' | format(k.gerbang.kompensasi_jurusan.min_bulan_relevan) }} bulan → Perlu ditinjau</td></tr>
+      </table>
+
+      <h2 style="margin-top:16px">Kategori</h2>
+      <table>
+        <tr><td>Shortlist</td><td>semua gerbang Lolos dan skor ≥ {{ '%g' | format(k.kategori.shortlist_min_skor) }}</td></tr>
+        <tr><td>Tidak lolos</td><td>ada gerbang Gugur, atau skor &lt; {{ '%g' | format(k.kategori.tidak_lolos_di_bawah_skor) }}</td></tr>
+        <tr><td>Perlu ditinjau</td><td>selain itu</td></tr>
+      </table>
+    </div>
+    <div>
+      <h2>Bobot skor</h2>
+      <table>
+        {% for name, w in k.bobot.items() %}<tr><td>{{ name | capitalize }}</td><td class="num">{{ '%g' | format(w) }}%</td></tr>{% endfor %}
+      </table>
+      <p class="small muted">Pengalaman penuh pada {{ '%g' | format(k.pengalaman.bulan_untuk_nilai_penuh) }} bulan efektif; bulan <code>sebagian</code> dihitung × {{ '%g' | format(k.pengalaman.faktor_sebagian) }}.</p>
+
+      <h2 style="margin-top:16px">Tools</h2>
+      <table>{% for name, t in k.tools.items() %}<tr><td>{{ name }}</td><td class="num">{{ '%g' | format(t.bobot) }}</td></tr>{% endfor %}</table>
+    </div>
+  </div>
+
+  <h2 style="margin-top:16px">Pendidikan</h2>
+  <dl>
+    <dt>Sesuai penuh ({{ '%g' | format(k.jurusan.sesuai_penuh.skor) }})</dt><dd>{{ k.jurusan.sesuai_penuh.kata_kunci | join(', ') }}</dd>
+    <dt>Bidang terkait ({{ '%g' | format(k.jurusan.terkait.skor) }})</dt><dd>{{ k.bidang_terkait or (k.jurusan.terkait.kata_kunci | join(', ')) }}<br><span class="small muted">Kata kunci: {{ k.jurusan.terkait.kata_kunci | join(', ') }}</span></dd>
+    <dt>Lainnya</dt><dd>{{ '%g' | format(k.jurusan.lainnya_skor) }}</dd>
+  </dl>
+
+  <h2 style="margin-top:16px">Kompetensi (nilai 0/1/2)</h2>
+  <ul class="flags">{% for c in k.kompetensi %}<li>{{ c.nama }}</li>{% endfor %}</ul>
+
+  <h2 style="margin-top:16px">Atribut yang tidak dinilai</h2>
+  {% if k.atribut_tidak_dinilai %}<ul class="flags">{% for a in k.atribut_tidak_dinilai %}<li>{{ a }}</li>{% endfor %}</ul>
+  {% else %}<p class="muted">Belum tercantum di kriteria.</p>{% endif %}
+  <p class="small muted">Soft skill dan ketersediaan bergabung tidak dinilai dari CV; menjadi tanda konfirmasi wawancara: {{ k.tanda.soft_skill_konfirmasi | join(', ') }}.</p>
+</section>
+{% else %}
+<p class="muted">Belum ada lowongan.</p>
+{% endfor %}
+{% endblock %}

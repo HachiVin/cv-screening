@@ -11,58 +11,14 @@ from fastapi.testclient import TestClient
 
 from app.main import AppState, create_app
 from screening.extract import LlmResponse, QuotaExceededError
-from screening.pipeline import PipelineResult, StepLog
-from screening.schema import Criteria, load_criteria
+from screening.schema import Criteria
+from tests.memory_repo import MemoryRepo
 from tests.test_assess import CV, EXTRACTION, answer
 
-CRITERIA = load_criteria("criteria/junior_architect.json")
 KEY = "kunci-test"
 EXTRACTION_JSON = EXTRACTION.model_dump_json(
     exclude={"experiences": {"__all__": {"presisi_mulai", "presisi_selesai"}}}
 )
-
-
-class MemoryRepo:
-    """Repository di memori; meniru aturan UNIQUE (lowongan, hash)."""
-
-    def __init__(self) -> None:
-        self.candidates: dict[int, dict] = {}
-        self.personal: dict[int, dict] = {}
-        self.results: dict[int, PipelineResult] = {}
-        self.steps: dict[int, list[StepLog]] = {}
-
-    def ping(self) -> bool:
-        return True
-
-    def get_criteria(self, lowongan_id: str) -> Criteria | None:
-        return CRITERIA if lowongan_id == "junior_architect" else None
-
-    def find_candidate(self, lowongan_id: str, file_sha256: str) -> tuple[int, str] | None:
-        for cid, c in self.candidates.items():
-            if (c["lowongan_id"], c["sha"]) == (lowongan_id, file_sha256):
-                return cid, c["status"]
-        return None
-
-    def create_candidate(self, lowongan_id: str, sumber: str, file_sha256: str) -> int:
-        cid = len(self.candidates) + 1
-        self.candidates[cid] = {"lowongan_id": lowongan_id, "sumber": sumber,
-                                "sha": file_sha256, "status": "diproses"}  # fmt: skip
-        return cid
-
-    def restart_candidate(self, kandidat_id: int, sumber: str) -> None:
-        self.candidates[kandidat_id].update(status="diproses", sumber=sumber)
-
-    def save_success(self, kandidat_id: int, nama_file: str, result: PipelineResult) -> None:
-        self.personal[kandidat_id] = {"nama_file": nama_file, "found": result.masked.found}
-        self.results[kandidat_id] = result
-        self.candidates[kandidat_id]["status"] = "selesai"
-
-    def save_failure(self, kandidat_id: int, error: str, steps: list[StepLog]) -> None:
-        self.candidates[kandidat_id].update(status="gagal", error=error)
-        self.steps.setdefault(kandidat_id, []).extend(steps)
-
-    def save_steps(self, kandidat_id: int, steps: list[StepLog]) -> None:
-        self.steps.setdefault(kandidat_id, []).extend(steps)
 
 
 class ScriptedClient:
@@ -131,7 +87,7 @@ def test_ingest_runs_pipeline_and_stores_personal_data_separately(setup) -> None
     body = response.json()
     assert body["kandidat_id"] == 1 and body["kategori"] in ("Shortlist", "Perlu ditinjau")
     result = repo.results[1]
-    assert "rina@gmail.com" in result.masked.found.emails
+    assert "rina@gmail.com" in repo.personal[1]["email"]
     assert "Rina" not in result.masked.masked_text and "rina@" not in result.masked.masked_text
     assert repo.personal[1]["nama_file"] == "Rina Kartika CV.pdf"
     assert result.similarities is not None and len(result.similarities) == 2

@@ -70,6 +70,7 @@
     },
     "lainnya_skor": 0
   },
+  "bidang_terkait": "Teknik sipil, bangunan (termasuk SMK Teknik Gambar Bangunan), konstruksi, lanskap, planologi. Desain umum (DKV, desain produk) tidak termasuk.",
   "kategori": {
     "shortlist_min_skor": 70,
     "tidak_lolos_di_bawah_skor": 50
@@ -79,5 +80,6 @@
     "selisih_klaim_lebih_dari_bulan": 24,
     "selalu": ["Ketersediaan bergabung segera (Available join ASAP): konfirmasi saat wawancara"],
     "soft_skill_konfirmasi": ["visionary", "creative", "resilient", "problem solver", "insightful", "learner", "communication", "interpersonal", "presentation"]
-  }
+  },
+  "atribut_tidak_dinilai": ["usia/tanggal lahir", "jenis kelamin", "agama", "status pernikahan", "foto", "nama kampus"]
 }

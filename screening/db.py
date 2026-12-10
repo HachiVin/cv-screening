@@ -2,6 +2,10 @@
 
 Data pribadi asli hanya ditulis ke skema `pribadi`. Tabel lain hanya menerima
 teks tersamar dan hasil turunannya.
+
+`result_rows` menyusun isi setiap tabel dari hasil pipeline sebagai dict biasa;
+dipakai oleh PostgresRepository dan oleh repositori memori di test, sehingga
+dashboard membaca bentuk data yang sama di keduanya.
 """
 
 from __future__ import annotations
@@ -14,16 +18,13 @@ from typing import Any, Protocol
 from screening.pipeline import PipelineResult, StepLog
 from screening.schema import Criteria
 
-
-class Candidate(Protocol):
-    """Baris kandidat yang dibutuhkan API."""
-
-    id: int
-    status: str
+PERSONAL_TABLE = "pribadi.data_pribadi"
+RESULT_TABLES = (PERSONAL_TABLE, "ekstraksi", "penilaian", "skor")
+DECISIONS = ("setuju", "tolak", "ubah_kategori")
 
 
 class Repository(Protocol):
-    """Operasi penyimpanan yang dipakai API (diganti versi memori di test)."""
+    """Operasi penyimpanan yang dipakai API dan dashboard (versi memori di test)."""
 
     def get_criteria(self, lowongan_id: str) -> Criteria | None: ...
     def find_candidate(self, lowongan_id: str, file_sha256: str) -> tuple[int, str] | None: ...
@@ -33,10 +34,50 @@ class Repository(Protocol):
     def save_failure(self, kandidat_id: int, error: str, steps: list[StepLog]) -> None: ...
     def save_steps(self, kandidat_id: int, steps: list[StepLog]) -> None: ...
     def ping(self) -> bool: ...
+    def list_candidates(self) -> list[dict]: ...
+    def get_candidate(self, kandidat_id: int) -> dict | None: ...
+    def add_decision(self, kandidat_id: int, decision: dict) -> None: ...
+    def list_vacancies(self) -> list[dict]: ...
 
 
-def _json(value: Any) -> str:
-    return json.dumps(value, ensure_ascii=False, default=str)
+def _plain(value: Any) -> Any:
+    """Ubah ke struktur JSON biasa (sama seperti yang dikembalikan kolom json/jsonb)."""
+    return json.loads(json.dumps(value, ensure_ascii=False, default=str))
+
+
+def result_rows(nama_file: str, result: PipelineResult) -> dict[str, dict]:
+    """Isi tabel pribadi, ekstraksi, penilaian, dan skor untuk satu kandidat."""
+    found, ex, pdf, a, s = (
+        result.masked.found, result.extraction, result.pdf, result.assessment, result.score,
+    )  # fmt: skip
+    sims = [asdict(x) for x in result.similarities] if result.similarities is not None else None
+    return {
+        PERSONAL_TABLE: {
+            "nama_file": nama_file, "nama": found.names, "email": found.emails,
+            "telepon": found.phones, "tanggal_lahir": found.birth_dates,
+            "alamat": found.addresses, "link": found.links,
+        },
+        "ekstraksi": {
+            "teks_tersamar": result.masked.masked_text, "halaman": pdf.page_count,
+            "layout": pdf.layout, "perlu_ocr": pdf.needs_ocr, "model": ex.model,
+            "prompt_version": ex.prompt_version, "data": _plain(ex.data.model_dump(mode="json")),
+            "kutipan_gagal": ex.quote_failures,
+        },
+        "penilaian": {
+            "model": a.model, "prompt_version": a.prompt_version,
+            "label": [x.model_dump(mode="json") for x in a.labels],
+            "kompetensi": [asdict(c) for c in a.competencies],
+            "jawaban_llm": a.answer.model_dump(mode="json") if a.answer else None,
+            "tanda": a.flags, "kemiripan": sims,
+        },
+        "skor": {
+            "total": s.total, "kategori": s.category, "komponen": s.components,
+            "gerbang": {k: asdict(v) for k, v in s.gates.items()},
+            "bulan": {**asdict(s.months), "efektif": s.effective_months},
+            "tanda": s.flags, "alasan": s.reasons,
+            "tanggal_proses": result.processed_on.isoformat(),
+        },
+    }  # fmt: skip
 
 
 class PostgresRepository:
@@ -47,8 +88,9 @@ class PostgresRepository:
 
     def _connect(self):
         import psycopg
+        from psycopg.rows import dict_row
 
-        return psycopg.connect(self._dsn, connect_timeout=5)
+        return psycopg.connect(self._dsn, connect_timeout=5, row_factory=dict_row)
 
     def ping(self) -> bool:
         """Apakah database bisa dihubungi?"""
@@ -86,7 +128,7 @@ class PostgresRepository:
             row = conn.execute(
                 "SELECT kriteria FROM lowongan WHERE id = %s", (lowongan_id,)
             ).fetchone()
-        return Criteria.model_validate(row[0]) if row else None
+        return Criteria.model_validate(row["kriteria"]) if row else None
 
     def find_candidate(self, lowongan_id: str, file_sha256: str) -> tuple[int, str] | None:
         """(id, status) kandidat dengan file yang sama untuk lowongan ini."""
@@ -95,7 +137,7 @@ class PostgresRepository:
                 "SELECT id, status FROM kandidat WHERE lowongan_id = %s AND file_sha256 = %s",
                 (lowongan_id, file_sha256),
             ).fetchone()
-        return (row[0], row[1]) if row else None
+        return (row["id"], row["status"]) if row else None
 
     def create_candidate(self, lowongan_id: str, sumber: str, file_sha256: str) -> int:
         """Buat kandidat baru berstatus 'diproses'. Gagal bila hash sudah ada (UNIQUE)."""
@@ -105,7 +147,7 @@ class PostgresRepository:
                 "RETURNING id",
                 (lowongan_id, sumber, file_sha256),
             ).fetchone()
-        return int(row[0])
+        return int(row["id"])
 
     def restart_candidate(self, kandidat_id: int, sumber: str) -> None:
         """Proses ulang kandidat yang sebelumnya gagal."""
@@ -132,71 +174,96 @@ class PostgresRepository:
 
     def save_success(self, kandidat_id: int, nama_file: str, result: PipelineResult) -> None:
         """Simpan semua hasil dalam satu transaksi."""
+        rows = result_rows(nama_file, result)
         with self._connect() as conn, conn.transaction():
-            for table in ("pribadi.data_pribadi", "ekstraksi", "penilaian", "skor"):
+            for table in RESULT_TABLES:
                 conn.execute(f"DELETE FROM {table} WHERE kandidat_id = %s", (kandidat_id,))
-            _insert_personal(conn, kandidat_id, nama_file, result)
-            _insert_extraction(conn, kandidat_id, result)
-            _insert_assessment(conn, kandidat_id, result)
-            _insert_score(conn, kandidat_id, result)
+                _insert_row(conn, table, kandidat_id, rows[table])
             conn.execute(
                 "UPDATE kandidat SET status = 'selesai', error = NULL WHERE id = %s", (kandidat_id,)
             )
 
+    # ------------------------------------------------------------ dashboard
 
-def _insert_personal(conn, kandidat_id: int, nama_file: str, result: PipelineResult) -> None:
-    found = result.masked.found
-    conn.execute(
-        """INSERT INTO pribadi.data_pribadi
-           (kandidat_id, nama_file, nama, email, telepon, tanggal_lahir, alamat, link)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
-        (
-            kandidat_id, nama_file, _json(found.names), _json(found.emails), _json(found.phones),
-            _json(found.birth_dates), _json(found.addresses), _json(found.links),
-        ),
-    )  # fmt: skip
+    def list_candidates(self) -> list[dict]:
+        """Semua kandidat dengan nama, skor, dan keputusan HR terakhir."""
+        with self._connect() as conn:
+            rows = conn.execute(_LIST_SQL).fetchall()
+        return [_number(r) for r in rows]
+
+    def get_candidate(self, kandidat_id: int) -> dict | None:
+        """Semua data satu kandidat untuk halaman detail."""
+        with self._connect() as conn:
+            base = conn.execute(
+                "SELECT k.*, l.kriteria FROM kandidat k JOIN lowongan l ON l.id = k.lowongan_id "
+                "WHERE k.id = %s",
+                (kandidat_id,),
+            ).fetchone()
+            if base is None:
+                return None
+            detail = {"kandidat": {k: v for k, v in base.items() if k != "kriteria"}}
+            detail["kriteria"] = Criteria.model_validate(base["kriteria"])
+            for table in RESULT_TABLES:
+                row = conn.execute(
+                    f"SELECT * FROM {table} WHERE kandidat_id = %s", (kandidat_id,)
+                ).fetchone()
+                detail[_key(table)] = _number(row) if row else None
+            detail["keputusan"] = conn.execute(
+                "SELECT * FROM keputusan_hr WHERE kandidat_id = %s ORDER BY dibuat_pada, id",
+                (kandidat_id,),
+            ).fetchall()
+        return detail
+
+    def add_decision(self, kandidat_id: int, decision: dict) -> None:
+        """Simpan satu keputusan HR (waktu diisi database)."""
+        with self._connect() as conn:
+            conn.execute(
+                "INSERT INTO keputusan_hr (kandidat_id, keputusan, kategori_baru, alasan, oleh) "
+                "VALUES (%s, %s, %s, %s, %s)",
+                (kandidat_id, decision["keputusan"], decision.get("kategori_baru"),
+                 decision["alasan"], decision["oleh"]),
+            )  # fmt: skip
+
+    def list_vacancies(self) -> list[dict]:
+        """Semua lowongan beserta kriterianya."""
+        with self._connect() as conn:
+            rows = conn.execute("SELECT * FROM lowongan ORDER BY id").fetchall()
+        return [{**r, "kriteria": Criteria.model_validate(r["kriteria"])} for r in rows]
 
 
-def _insert_extraction(conn, kandidat_id: int, result: PipelineResult) -> None:
-    ex, pdf = result.extraction, result.pdf
-    conn.execute(
-        """INSERT INTO ekstraksi (kandidat_id, teks_tersamar, halaman, layout, perlu_ocr, model,
-           prompt_version, data, kutipan_gagal) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)""",
-        (
-            kandidat_id, result.masked.masked_text, pdf.page_count, pdf.layout, pdf.needs_ocr,
-            ex.model, ex.prompt_version, ex.data.model_dump_json(), _json(ex.quote_failures),
-        ),
-    )  # fmt: skip
+_LIST_SQL = """
+SELECT k.id, k.lowongan_id, k.sumber, k.diterima_pada, k.status, k.error,
+       p.nama, s.total, s.kategori, s.tanda, s.gerbang, s.alasan,
+       row_to_json(d) AS keputusan
+FROM kandidat k
+LEFT JOIN pribadi.data_pribadi p ON p.kandidat_id = k.id
+LEFT JOIN skor s ON s.kandidat_id = k.id
+LEFT JOIN LATERAL (
+    SELECT keputusan, kategori_baru, alasan, oleh, dibuat_pada FROM keputusan_hr h
+    WHERE h.kandidat_id = k.id ORDER BY h.dibuat_pada DESC, h.id DESC LIMIT 1
+) d ON true
+ORDER BY k.id
+"""
 
 
-def _insert_assessment(conn, kandidat_id: int, result: PipelineResult) -> None:
-    a = result.assessment
-    sims = [asdict(s) for s in result.similarities] if result.similarities is not None else None
-    conn.execute(
-        """INSERT INTO penilaian (kandidat_id, model, prompt_version, label, kompetensi,
-           jawaban_llm, tanda, kemiripan) VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
-        (
-            kandidat_id, a.model, a.prompt_version,
-            _json([x.model_dump(mode="json") for x in a.labels]),
-            _json([asdict(c) for c in a.competencies]),
-            a.answer.model_dump_json() if a.answer else None,
-            _json(a.flags), _json(sims) if sims is not None else None,
-        ),
-    )  # fmt: skip
+def _key(table: str) -> str:
+    return "pribadi" if table == PERSONAL_TABLE else table
 
 
-def _insert_score(conn, kandidat_id: int, result: PipelineResult) -> None:
-    s = result.score
-    conn.execute(
-        """INSERT INTO skor (kandidat_id, total, kategori, komponen, gerbang, bulan, tanda, alasan,
-           tanggal_proses) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, CURRENT_DATE)""",
-        (
-            kandidat_id, s.total, s.category, _json(s.components),
-            _json({k: asdict(v) for k, v in s.gates.items()}),
-            _json({**asdict(s.months), "efektif": s.effective_months}),
-            _json(s.flags), _json(s.reasons),
-        ),
-    )  # fmt: skip
+def _number(row: dict) -> dict:
+    """numeric Postgres (Decimal) -> float, supaya sama dengan versi memori."""
+    from decimal import Decimal
+
+    return {k: float(v) if isinstance(v, Decimal) else v for k, v in row.items()}
+
+
+def _insert_row(conn, table: str, kandidat_id: int, row: dict) -> None:
+    from psycopg.types.json import Jsonb
+
+    values = [Jsonb(v) if isinstance(v, list | dict) else v for v in row.values()]
+    columns = ", ".join(["kandidat_id", *row])
+    marks = ", ".join(["%s"] * (len(row) + 1))
+    conn.execute(f"INSERT INTO {table} ({columns}) VALUES ({marks})", [kandidat_id, *values])
 
 
 def _insert_steps(conn, kandidat_id: int, steps: list[StepLog]) -> None:

@@ -1,4 +1,4 @@
-"""FastAPI: /ingest dan /health. Dashboard dan ekspor menyusul di tahap berikutnya.
+"""FastAPI: /ingest, /health, dan dashboard HR (app/dashboard.py).
 
 /ingest berjalan sinkron (PoC). Batas waktunya PIPELINE_TIMEOUT detik: jeda 429
 Groq dan timeout HTTP tidak boleh melewati batas itu (lihat GroqClient.deadline).
@@ -19,6 +19,7 @@ from typing import Annotated
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
+from app.dashboard import router as dashboard_router
 from screening.db import Repository
 from screening.embed import Embedder
 from screening.extract import DeadlineExceededError, LlmClient, QuotaExceededError
@@ -59,6 +60,7 @@ def create_app(state: AppState | None = None) -> FastAPI:
     app = FastAPI(title="CV Screening", lifespan=lifespan)
     app.add_api_route("/health", health, methods=["GET"])
     app.add_api_route("/ingest", ingest, methods=["POST"], dependencies=[Depends(require_api_key)])
+    app.include_router(dashboard_router)
     return app
 
 

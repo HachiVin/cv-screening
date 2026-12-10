@@ -192,12 +192,18 @@ class Criteria(BaseModel):
     jurusan: Majors
     kategori: dict[Literal["shortlist_min_skor", "tidak_lolos_di_bawah_skor"], float]
     tanda: dict[str, Any]
+    # Hanya untuk tampilan (halaman kriteria); tidak dipakai di prompt maupun hitungan.
+    bidang_terkait: str | None = None
+    atribut_tidak_dinilai: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _check_weights(self) -> Criteria:
         if abs(sum(self.bobot.values()) - 100) > 1e-6:
             raise ValueError("jumlah bobot komponen harus 100")
         return self
+
+
+DISPLAY_ONLY_FIELDS = {"bidang_terkait", "atribut_tidak_dinilai"}
 
 
 def load_criteria(path: str | Path) -> Criteria:

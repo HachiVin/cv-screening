@@ -76,6 +76,7 @@ class PipelineResult:
     assessment: AssessmentResult
     similarities: list[JobSimilarity] | None
     score: ScoreResult
+    processed_on: date
 
 
 class StepRecorder:
@@ -129,7 +130,7 @@ def run_pipeline(data: bytes, ctx: PipelineContext, rec: StepRecorder) -> Pipeli
     rec.annotate_llm(assessment.calls, assessment.from_cache)
     similarities = _similarities(extraction, ctx, rec)
     score = rec.run("skor", lambda: _score(extraction, assessment, ctx))
-    return PipelineResult(pdf, masked, extraction, assessment, similarities, score)
+    return PipelineResult(pdf, masked, extraction, assessment, similarities, score, ctx.today)
 
 
 def _read(data: bytes) -> PdfText:

@@ -1,0 +1,168 @@
+"""Test dashboard: daftar, detail, keputusan HR, kriteria, dan CSV."""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app import views
+from app.main import AppState, create_app
+from screening.extract import LlmResponse, QuotaExceededError
+from tests.memory_repo import MemoryRepo
+from tests.test_api import EXTRACTION_JSON, KEY, FakeEmbedder, make_pdf
+from tests.test_assess import CV, IDS, answer
+
+
+def bad_quote_answer() -> str:
+    """Penilaian dengan kutipan kompetensi yang tidak ada di CV (harus ditolak)."""
+    comps = [{"id": i, "nilai": 0, "alasan": "tidak ada", "kutipan": None} for i in IDS]
+    comps[0] = {"id": IDS[0], "nilai": 2, "alasan": "contoh", "kutipan": "Creating shop drawings"}
+    comps[1] = {
+        "id": IDS[1],
+        "nilai": 2,
+        "alasan": "karangan",
+        "kutipan": "Membuat render 3D hotel",
+    }
+    return answer(kompetensi=comps)
+
+
+class Client:
+    """LLM palsu yang bisa diatur per pengiriman."""
+
+    assess = staticmethod(bad_quote_answer)
+    quota = False
+
+    def complete(self, messages: list[dict[str, str]]) -> LlmResponse:
+        if Client.quota:
+            raise QuotaExceededError("kuota habis", retry_after=10)
+        is_assess = "pekerjaan" in messages[-1]["content"]
+        return LlmResponse(Client.assess() if is_assess else EXTRACTION_JSON, "palsu", 1, 1)
+
+
+@pytest.fixture
+def app_client():
+    repo = MemoryRepo()
+    Client.quota = False
+    state = AppState(repo, KEY, lambda deadline: Client(), FakeEmbedder(), pipeline_timeout=60)
+    with TestClient(create_app(state)) as client:
+        ok = client.post("/ingest", headers={"X-API-Key": KEY},
+                         data={"lowongan_id": "junior_architect", "sumber": "form"},
+                         files={"file": ("cv.pdf", make_pdf(CV))})  # fmt: skip
+        assert ok.status_code == 200, ok.text
+        Client.quota = True
+        failed = client.post("/ingest", headers={"X-API-Key": KEY},
+                             data={"lowongan_id": "junior_architect", "sumber": "folder"},
+                             files={"file": ("cv2.pdf", make_pdf(CV + "\nTambahan"))})  # fmt: skip
+        assert failed.status_code == 429
+        yield client, repo
+
+
+def test_index_lists_candidates_and_failed_separately(app_client) -> None:
+    client, repo = app_client
+    page = client.get("/")
+    assert page.status_code == 200
+    html = page.text
+    assert "Rina Kartika" in html and "/kandidat/1" in html
+    assert "Gagal / sedang diproses" in html and "QuotaExceededError" in html
+    kategori = repo.list_candidates()[0]["kategori"]
+    assert kategori in html
+
+
+def test_index_filters_by_category_and_flag(app_client) -> None:
+    client, repo = app_client
+    kategori = repo.list_candidates()[0]["kategori"]
+    other = next(c for c in views.CATEGORIES if c != kategori)
+    assert "/kandidat/1" in client.get("/", params={"kategori": kategori}).text
+    assert "/kandidat/1" not in client.get("/", params={"kategori": other}).text
+    assert "/kandidat/1" not in client.get("/", params={"tanda": "ambang"}).text
+
+
+def test_detail_shows_sections_contacts_and_rejected_quote(app_client) -> None:
+    client, _ = app_client
+    page = client.get("/kandidat/1")
+    assert page.status_code == 200
+    html = page.text
+    assert "rina@gmail.com" in html  # kontak asli untuk HR
+    for section in ("Gerbang", "Rincian skor", "Pengalaman kerja", "Kompetensi", "Tanda",
+                    "Alasan kategori", "informasi saja", "Keputusan HR"):  # fmt: skip
+        assert section in html
+    assert "Ditolak pemeriksaan" in html and "Membuat render 3D hotel" in html
+    assert "Site Architect" in html and "supervising construction" in html
+    assert client.get("/kandidat/99").status_code == 404
+
+
+def test_decision_requires_reason_and_reviewer(app_client) -> None:
+    client, repo = app_client
+    empty = client.post("/kandidat/1/keputusan",
+                        data={"keputusan": "setuju", "oleh": "Sari", "alasan": "   "})  # fmt: skip
+    assert empty.status_code == 422 and "Alasan wajib diisi" in empty.text
+    change = {"keputusan": "ubah_kategori", "oleh": "Sari", "alasan": "x"}
+    no_category = client.post("/kandidat/1/keputusan", data=change)
+    assert no_category.status_code == 422 and "Pilih kategori baru" in no_category.text
+    assert repo.decisions == []
+
+
+def test_decision_is_saved_without_changing_system_score(app_client) -> None:
+    client, repo = app_client
+    before = repo.list_candidates()[0]
+    response = client.post(
+        "/kandidat/1/keputusan",
+        data={
+            "keputusan": "ubah_kategori",
+            "kategori_baru": "Shortlist",
+            "oleh": "Sari",
+            "alasan": "Portofolio kuat",
+        },  # fmt: skip
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    [saved] = repo.decisions
+    assert saved["kategori_baru"] == "Shortlist" and saved["oleh"] == "Sari"
+    after = repo.list_candidates()[0]
+    assert (after["total"], after["kategori"]) == (before["total"], before["kategori"])
+    html = client.get("/kandidat/1").text
+    assert "Portofolio kuat" in html and "Diubah: Shortlist" in html
+
+
+def test_csv_has_decision_and_name_but_no_contacts(app_client) -> None:
+    client, _ = app_client
+    client.post("/kandidat/1/keputusan",
+                data={"keputusan": "tolak", "oleh": "Sari", "alasan": "Tidak cocok"})  # fmt: skip
+    response = client.get("/ekspor.csv")
+    assert response.status_code == 200 and response.headers["content-type"].startswith("text/csv")
+    text = response.content.decode("utf-8-sig")
+    rows = list(csv.DictReader(io.StringIO(text)))
+    assert len(rows) == 1  # kandidat gagal tidak diekspor
+    row = rows[0]
+    assert row["nama"] == "Rina Kartika" and row["keputusan_hr"] == "tolak"
+    assert row["kategori_akhir"] == "Tidak lolos" and row["alasan_hr"] == "Tidak cocok"
+    assert "rina@gmail.com" not in text and "@" not in text
+
+
+def test_criteria_page_is_read_only(app_client) -> None:
+    client, _ = app_client
+    page = client.get("/kriteria")
+    assert page.status_code == 200
+    for text in ("Junior Architect", "SMK Teknik Gambar Bangunan", "status pernikahan", "45%"):
+        assert text in page.text
+    assert "<form" not in page.text
+    assert client.post("/kriteria").status_code == 405
+
+
+def test_flag_kind_and_sorting() -> None:
+    rudi = "gerbang di ambang batas: gerbang pengalaman menjadi Perlu ditinjau bila ..."
+    assert views.flag_kind(rudi) == "ambang"
+    assert views.flag_kind("kutipan label pekerjaan #1 tidak ditemukan di CV") == "kutipan"
+    assert views.special_flags([rudi, "konfirmasi soft skill saat wawancara: x"]) == [rudi]
+    rows = [
+        {"id": i, "status": "selesai", "total": t, "kategori": "Shortlist", "tanda": [],
+         "diterima_pada": "2026-12-10T01:00:00+00:00", "nama": None}
+        for i, t in ((1, 50.0), (2, 90.0))
+    ]  # fmt: skip
+    assert [r["id"] for r in views.candidate_rows(rows)[0]] == [2, 1]
+    assert [r["id"] for r in views.candidate_rows(rows, urut="skor_naik")[0]] == [1, 2]
+    assert json.dumps(views.to_wib("2026-12-10T01:00:00+00:00")) == '"10-12-2026 08:00"'

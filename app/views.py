@@ -1,0 +1,239 @@
+"""Logika tampilan dashboard: filter, urutan, detail, validasi keputusan HR, CSV.
+
+Fungsi di sini murni (tanpa database) supaya mudah dites. Tidak ada yang menghitung
+ulang skor atau kategori: semuanya dibaca dari hasil pipeline yang tersimpan,
+kecuali bulan per pekerjaan yang dihitung ulang oleh kode dengan aturan yang sama.
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+from datetime import UTC, date, datetime, timedelta, timezone
+
+from screening.experience import LabeledJob, count_months
+from screening.extract import normalize, quote_in_text
+from screening.scoring import CAT_REVIEW, REJECT, SHORTLIST
+
+WIB = timezone(timedelta(hours=7), "WIB")
+CATEGORIES = (SHORTLIST, CAT_REVIEW, REJECT)
+DECISION_LABELS = {"setuju": "Setujui", "tolak": "Tolak", "ubah_kategori": "Ubah kategori"}
+COMPONENT_NAMES = {
+    "pengalaman": "Pengalaman relevan", "kompetensi": "Kompetensi",
+    "tools": "Tools", "pendidikan": "Kesesuaian pendidikan",
+}  # fmt: skip
+
+# Jenis tanda untuk filter. Urutan penting: yang pertama cocok dipakai.
+FLAG_KINDS: list[tuple[str, str, tuple[str, ...]]] = [
+    ("ambang", "Gerbang di ambang batas", ("gerbang di ambang batas",)),
+    ("jabatan_saja", "Relevansi dari jabatan saja", ("relevansi dari jabatan saja",)),
+    ("kutipan", "Kutipan tidak ditemukan", ("tidak ditemukan di cv",)),
+    ("pendidikan", "Status pendidikan", ("status pendidikan",)),
+    ("overqualified", "Kemungkinan overqualified", ("overqualified",)),
+    ("klaim", "Klaim pengalaman tidak sesuai", ("klaim ",)),
+    ("tanggal_proyek", "Tanggal proyek di luar periode", ("tanggal proyek di luar",)),
+    ("periode_tahun", "Periode hanya tahun", ("hanya tahun yang tertulis",)),
+    ("rutin", "Konfirmasi rutin (semua kandidat)", ("ketersediaan bergabung", "soft skill")),
+]
+FLAG_LABELS = {key: label for key, label, _ in FLAG_KINDS} | {"lainnya": "Lainnya"}
+
+
+def flag_kind(text: str) -> str:
+    """Jenis tanda dari teksnya."""
+    lowered = text.lower()
+    for key, _, needles in FLAG_KINDS:
+        if any(n in lowered for n in needles):
+            return key
+    return "lainnya"
+
+
+def special_flags(flags: list[str]) -> list[str]:
+    """Tanda selain konfirmasi rutin yang dimiliki semua kandidat."""
+    return [f for f in flags if flag_kind(f) != "rutin"]
+
+
+def to_wib(value: datetime | str | None) -> str:
+    """Waktu dalam WIB, mis. '10-12-2026 20:02'."""
+    if value is None:
+        return "-"
+    moment = datetime.fromisoformat(value) if isinstance(value, str) else value
+    if moment.tzinfo is None:
+        moment = moment.replace(tzinfo=UTC)
+    return moment.astimezone(WIB).strftime("%d-%m-%Y %H:%M")
+
+
+def display_name(names: list[str] | None) -> str:
+    """Nama asli pertama yang terdeteksi."""
+    return names[0] if names else "(nama tidak terdeteksi)"
+
+
+def final_category(decision: dict | None, system_category: str | None) -> str | None:
+    """Kategori akhir menurut keputusan HR terakhir (None bila belum diputuskan)."""
+    if not decision:
+        return None
+    if decision["keputusan"] == "setuju":
+        return system_category
+    if decision["keputusan"] == "tolak":
+        return REJECT
+    return decision["kategori_baru"]
+
+
+def decision_text(decision: dict | None, system_category: str | None) -> str:
+    """Ringkasan keputusan HR untuk tabel."""
+    if not decision:
+        return "Belum ditinjau"
+    final = final_category(decision, system_category)
+    verb = {"setuju": "Disetujui", "tolak": "Ditolak", "ubah_kategori": "Diubah"}
+    return f"{verb[decision['keputusan']]}: {final}"
+
+
+# ---------------------------------------------------------------- daftar
+
+
+def candidate_rows(
+    rows: list[dict], kategori: str = "", tanda: str = "", urut: str = "skor_turun"
+) -> tuple[list[dict], list[dict]]:
+    """(kandidat selesai yang lolos filter, kandidat gagal/diproses)."""
+    done, other = [], []
+    for row in rows:
+        if row["status"] != "selesai":
+            other.append({**row, "nama_tampil": display_name(row.get("nama")),
+                          "masuk": to_wib(row["diterima_pada"])})  # fmt: skip
+            continue
+        kinds = {flag_kind(f) for f in row["tanda"]}
+        if (kategori and row["kategori"] != kategori) or (tanda and tanda not in kinds):
+            continue
+        done.append(_summary_row(row))
+    key = {"skor_turun": lambda r: -r["total"], "skor_naik": lambda r: r["total"],
+           "masuk": lambda r: r["diterima_pada"]}.get(urut, lambda r: -r["total"])  # fmt: skip
+    return sorted(done, key=key), other
+
+
+def _summary_row(row: dict) -> dict:
+    return {
+        **row,
+        "nama_tampil": display_name(row.get("nama")),
+        "masuk": to_wib(row["diterima_pada"]),
+        "jumlah_tanda": len(special_flags(row["tanda"])),
+        "keputusan_teks": decision_text(row.get("keputusan"), row["kategori"]),
+        "kategori_akhir": final_category(row.get("keputusan"), row["kategori"]),
+    }
+
+
+# ---------------------------------------------------------------- detail
+
+
+def detail_view(detail: dict) -> dict:
+    """Semua bagian halaman detail dari data tersimpan."""
+    criteria, skor = detail["kriteria"], detail["skor"]
+    view = {"kandidat": detail["kandidat"], "pribadi": detail["pribadi"] or {},
+            "kriteria": criteria, "skor": skor, "keputusan": detail["keputusan"]}  # fmt: skip
+    if skor is None:
+        return view
+    last = detail["keputusan"][-1] if detail["keputusan"] else None
+    view.update(
+        nama=display_name((detail["pribadi"] or {}).get("nama")),
+        komponen=component_rows(skor["komponen"], criteria.bobot),
+        pekerjaan=job_rows(detail["ekstraksi"], detail["penilaian"], skor["tanggal_proses"]),
+        kompetensi=competency_rows(detail["penilaian"]["kompetensi"], criteria),
+        tanda=[(f, FLAG_LABELS[flag_kind(f)]) for f in skor["tanda"]],
+        kategori_akhir=final_category(last, skor["kategori"]),
+        keputusan_teks=decision_text(last, skor["kategori"]),
+    )
+    return view
+
+
+def component_rows(components: dict[str, float], weights: dict[str, float]) -> list[dict]:
+    """Bobot x nilai per komponen; jumlah kontribusi = skor total."""
+    return [
+        {"nama": COMPONENT_NAMES.get(name, name), "bobot": weight,
+         "nilai": components[name], "kontribusi": components[name] * weight / 100}
+        for name, weight in weights.items()
+    ]  # fmt: skip
+
+
+def job_rows(ekstraksi: dict, penilaian: dict, processed_on: date | str) -> list[dict]:
+    """Pekerjaan, periode, bulan, label beserta alasan, dan kemiripan embedding."""
+    today = date.fromisoformat(processed_on) if isinstance(processed_on, str) else processed_on
+    labels = {x["index"]: x for x in penilaian["label"]}
+    sims = {x["index"]: x for x in (penilaian.get("kemiripan") or [])}
+    text = normalize(ekstraksi["teks_tersamar"])
+    rows = []
+    for i, exp in enumerate(ekstraksi["data"]["experiences"]):
+        label = labels.get(i, {})
+        job = LabeledJob(f"#{i}", label.get("label", "tidak"), exp["mulai"], exp["selesai"])
+        rows.append({
+            "index": i, "jabatan": exp.get("jabatan") or "-", "perusahaan": exp.get("perusahaan"),
+            "jenis": exp.get("jenis"),
+            "periode": f"{exp['mulai'] or '?'} s.d. {exp['selesai'] or '?'}",
+            "bulan": count_months([job], today).total,
+            "label": label.get("label"), "alasan": label.get("alasan"),
+            "kutipan": label.get("kutipan"),
+            "kutipan_ok": quote_in_text(label.get("kutipan"), text),
+            "kemiripan": sims.get(i),
+        })  # fmt: skip
+    return rows
+
+
+def competency_rows(competencies: list[dict], criteria) -> list[dict]:
+    """Nilai 0/1/2, kutipan, dan apakah kutipan ditolak pemeriksaan."""
+    names = {k.id: k.nama for k in criteria.kompetensi}
+    return [{**c, "nama": names.get(c["id"], c["id"])} for c in competencies]
+
+
+# ---------------------------------------------------------------- keputusan HR
+
+
+def validate_decision(form: dict[str, str]) -> tuple[dict, list[str]]:
+    """Bersihkan isian keputusan HR; kembalikan (keputusan, daftar kesalahan)."""
+    decision = {
+        "keputusan": (form.get("keputusan") or "").strip(),
+        "kategori_baru": (form.get("kategori_baru") or "").strip() or None,
+        "oleh": (form.get("oleh") or "").strip(),
+        "alasan": (form.get("alasan") or "").strip(),
+    }
+    errors = []
+    if decision["keputusan"] not in DECISION_LABELS:
+        errors.append("Pilih keputusan: setujui, tolak, atau ubah kategori.")
+    if decision["keputusan"] == "ubah_kategori":
+        if decision["kategori_baru"] not in CATEGORIES:
+            errors.append("Pilih kategori baru.")
+    else:
+        decision["kategori_baru"] = None
+    if not decision["oleh"]:
+        errors.append("Nama peninjau wajib diisi.")
+    if not decision["alasan"]:
+        errors.append("Alasan wajib diisi.")
+    return decision, errors
+
+
+# ---------------------------------------------------------------- CSV
+
+CSV_COLUMNS = [
+    "kandidat_id", "nama", "sumber", "diterima_wib", "skor", "kategori_sistem",
+    "gerbang_jurusan", "gerbang_pengalaman", "tanda", "alasan_sistem",
+    "keputusan_hr", "kategori_akhir", "peninjau", "alasan_hr", "waktu_keputusan_wib",
+]  # fmt: skip
+
+
+def export_csv(rows: list[dict]) -> str:
+    """CSV hasil screening. Data pribadi hanya nama, tanpa kontak."""
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS)
+    writer.writeheader()
+    for row in sorted((r for r in rows if r["status"] == "selesai"), key=lambda r: -r["total"]):
+        decision = row.get("keputusan") or {}
+        gates = row.get("gerbang") or {}
+        writer.writerow({
+            "kandidat_id": row["id"], "nama": display_name(row.get("nama")),
+            "sumber": row["sumber"], "diterima_wib": to_wib(row["diterima_pada"]),
+            "skor": row["total"], "kategori_sistem": row["kategori"],
+            "gerbang_jurusan": gates.get("jurusan", {}).get("status"),
+            "gerbang_pengalaman": gates.get("pengalaman", {}).get("status"),
+            "tanda": " | ".join(row["tanda"]), "alasan_sistem": " | ".join(row.get("alasan") or []),
+            "keputusan_hr": decision.get("keputusan", ""),
+            "kategori_akhir": final_category(decision or None, row["kategori"]) or "",
+            "peninjau": decision.get("oleh", ""), "alasan_hr": decision.get("alasan", ""),
+            "waktu_keputusan_wib": to_wib(decision["dibuat_pada"]) if decision else "",
+        })  # fmt: skip
+    return buffer.getvalue()

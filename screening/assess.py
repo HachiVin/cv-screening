@@ -30,7 +30,14 @@ from screening.extract import (
     quote_in_text,
 )
 from screening.pii import EMAIL_RE, PHONE_RE, MaskResult, find_leaks
-from screening.schema import Assessment, CompetencyRating, Criteria, CvExtraction, JobRelevance
+from screening.schema import (
+    DISPLAY_ONLY_FIELDS,
+    Assessment,
+    CompetencyRating,
+    Criteria,
+    CvExtraction,
+    JobRelevance,
+)
 
 PROMPT_VERSION = "assess-v1"
 DEFAULT_CACHE_DIR = Path("data/samples/_assessed_json")
@@ -257,7 +264,9 @@ def title_only_flags(extraction: CvExtraction) -> list[str]:
 def input_hash(payload: dict, criteria: Criteria, masked_text: str) -> str:
     """Sidik masukan penilaian untuk kunci cache."""
     blob = json.dumps(
-        [payload, criteria.model_dump(mode="json"), masked_text], ensure_ascii=False, sort_keys=True
+        [payload, criteria.model_dump(mode="json", exclude=DISPLAY_ONLY_FIELDS), masked_text],
+        ensure_ascii=False,
+        sort_keys=True,
     )
     return hashlib.sha256(blob.encode("utf-8")).hexdigest()
 

@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+{% block title %}Kandidat{% endblock %}
+{% macro badge(text) %}<span class="badge b-{{ (text or 'netral') | replace(' ', '-') }}">{{ text or '-' }}</span>{% endmacro %}
+{% block content %}
+<h1>Kandidat</h1>
+<p class="sub">Skor dan kategori dihitung oleh sistem; keputusan akhir ada di tangan HR.</p>
+
+<section class="card">
+  <form class="filters" method="get" action="/">
+    <div>
+      <label for="kategori">Kategori sistem</label>
+      <select id="kategori" name="kategori">
+        <option value="">Semua</option>
+        {% for c in categories %}<option value="{{ c }}" {{ 'selected' if c == kategori }}>{{ c }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="tanda">Tanda</label>
+      <select id="tanda" name="tanda">
+        <option value="">Semua</option>
+        {% for key, label in flag_labels.items() if key != 'rutin' %}<option value="{{ key }}" {{ 'selected' if key == tanda }}>{{ label }}</option>{% endfor %}
+      </select>
+    </div>
+    <div>
+      <label for="urut">Urutkan</label>
+      <select id="urut" name="urut">
+        <option value="skor_turun" {{ 'selected' if urut == 'skor_turun' }}>Skor tertinggi</option>
+        <option value="skor_naik" {{ 'selected' if urut == 'skor_naik' }}>Skor terendah</option>
+        <option value="masuk" {{ 'selected' if urut == 'masuk' }}>Waktu masuk</option>
+      </select>
+    </div>
+    <button type="submit">Terapkan</button>
+    {% if kategori or tanda or urut != 'skor_turun' %}<a class="button secondary" href="/">Reset</a>{% endif %}
+  </form>
+
+  <table>
+    <thead><tr>
+      <th>#</th><th>Nama</th><th>Sumber</th><th>Masuk (WIB)</th><th class="num">Skor</th>
+      <th>Kategori sistem</th><th class="num" title="Tidak termasuk konfirmasi rutin yang dimiliki semua kandidat">Tanda*</th>
+      <th>Keputusan HR</th>
+    </tr></thead>
+    <tbody>
+    {% for k in kandidat %}
+      <tr>
+        <td>{{ k.id }}</td>
+        <td><a href="/kandidat/{{ k.id }}">{{ k.nama_tampil }}</a></td>
+        <td>{{ k.sumber }}</td>
+        <td>{{ k.masuk }}</td>
+        <td class="num"><strong>{{ '%.1f' | format(k.total) }}</strong></td>
+        <td>{{ badge(k.kategori) }}</td>
+        <td class="num">{{ k.jumlah_tanda }}</td>
+        <td>{% if k.kategori_akhir %}{{ badge(k.kategori_akhir) }} <span class="small muted">{{ k.keputusan_teks.split(':')[0] }}</span>{% else %}<span class="muted">Belum ditinjau</span>{% endif %}</td>
+      </tr>
+    {% else %}
+      <tr><td colspan="8" class="muted">Tidak ada kandidat yang cocok dengan filter.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted">* Jumlah tanda tidak termasuk konfirmasi rutin (ketersediaan bergabung, soft skill) yang dimiliki semua kandidat.</p>
+</section>
+
+{% if lainnya %}
+<section class="card">
+  <h2>Gagal / sedang diproses</h2>
+  <table>
+    <thead><tr><th>#</th><th>Sumber</th><th>Masuk (WIB)</th><th>Status</th><th>Keterangan</th></tr></thead>
+    <tbody>
+    {% for k in lainnya %}
+      <tr>
+        <td>{{ k.id }}</td><td>{{ k.sumber }}</td><td>{{ k.masuk }}</td>
+        <td>{{ badge(k.status) }}</td>
+        <td class="small">{{ k.error or '-' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted">Kandidat gagal bisa diproses ulang dengan mengirim file yang sama ke /ingest.</p>
+</section>
+{% endif %}
+{% endblock %}
