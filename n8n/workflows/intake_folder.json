@@ -1,0 +1,213 @@
+{
+  "id": "cvIntakeFolder01",
+  "name": "Intake Folder",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all"
+  },
+  "nodes": [
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000001",
+      "name": "Tiap menit",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "parameters": {
+        "rule": { "interval": [{ "field": "minutes", "minutesInterval": 1 }] }
+      }
+    },
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000002",
+      "name": "Baca PDF di inbox",
+      "type": "n8n-nodes-base.readWriteFile",
+      "typeVersion": 1,
+      "position": [220, 0],
+      "parameters": {
+        "operation": "read",
+        "fileSelector": "/home/node/.n8n-files/inbox/*.{pdf,PDF}",
+        "options": {}
+      }
+    },
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000003",
+      "name": "Satu per satu",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [440, 0],
+      "parameters": { "batchSize": 1, "options": {} }
+    },
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000004",
+      "name": "Siapkan berkas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 100],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "// Berkas yang sedang diproses (juga saat percobaan ulang 429, karena keluaran\n// HTTP Request tidak membawa berkas lagi).\nconst src = $('Satu per satu').item;\nconst binaries = src.binary || {};\nconst key = Object.keys(binaries)[0];\nconst file = key ? binaries[key] : null;\nreturn {\n  json: {\n    nama_file: file ? file.fileName : null,\n    // PoC: satu lowongan. Folder per lowongan adalah pengembangan.\n    lowongan_id: 'junior_architect',\n    sumber: 'folder',\n    percobaan: $json.percobaan ?? 0,\n  },\n  binary: file ? { cv: file } : {},\n};\n"
+      }
+    },
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000005",
+      "name": "Kirim ke /ingest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 100],
+      "credentials": {
+        "httpHeaderAuth": { "name": "cv-screening-api" }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "http://app:8000/ingest",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            { "parameterType": "formData", "name": "lowongan_id", "value": "={{ $json.lowongan_id }}" },
+            { "parameterType": "formData", "name": "sumber", "value": "folder" },
+            { "parameterType": "formBinaryData", "name": "file", "inputDataFieldName": "cv" }
+          ]
+        },
+        "options": {
+          "timeout": 300000,
+          "response": { "response": { "fullResponse": true, "neverError": true } }
+        }
+      }
+    },
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000006",
+      "name": "Hasil",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [1100, 100],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 4,
+        "output": "={{ ($json.statusCode === 200 || ($json.statusCode === 409 && (($json.body || {}).detail || {}).status === 'selesai')) ? 0 : $json.statusCode === 409 ? 3 : ($json.statusCode === 429 && $('Siapkan berkas').item.json.percobaan < 2) ? 1 : 2 }}"
+      },
+      "notes": "0 = berhasil atau sudah pernah diproses -> diproses/. 1 = 429, coba lagi (maks. 2 kali). 2 = gagal -> gagal/. 3 = 409 'diproses': run lain sedang memprosesnya -> biarkan di inbox."
+    },
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000007",
+      "name": "Tambah percobaan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1320, 300],
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "language": "javaScript",
+        "jsCode": "const retryAfter = Number(($json.headers || {})['retry-after']) || 20;\nreturn {\n  json: {\n    percobaan: $('Siapkan berkas').item.json.percobaan + 1,\n    tunggu: Math.min(Math.max(retryAfter, 1), 60),\n  },\n};\n"
+      }
+    },
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000008",
+      "name": "Tunggu Retry-After",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1540, 300],
+      "webhookId": "7a2d3b20-0002-4c4e-9a02-0000000000bb",
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": "={{ $json.tunggu }}",
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000009",
+      "name": "Pindah ke diproses",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1320, -100],
+      "credentials": {
+        "httpHeaderAuth": { "name": "cv-screening-api" }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "http://app:8000/inbox/pindah",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "bodyParameters": {
+          "parameters": [
+            { "name": "nama_file", "value": "={{ $('Siapkan berkas').item.json.nama_file }}" },
+            { "name": "tujuan", "value": "diproses" }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "response": { "response": { "fullResponse": true, "neverError": true } }
+        }
+      }
+    },
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000010",
+      "name": "Pindah ke gagal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1320, 100],
+      "credentials": {
+        "httpHeaderAuth": { "name": "cv-screening-api" }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "http://app:8000/inbox/pindah",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "json",
+        "bodyParameters": {
+          "parameters": [
+            { "name": "nama_file", "value": "={{ $('Siapkan berkas').item.json.nama_file }}" },
+            { "name": "tujuan", "value": "gagal" }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "response": { "response": { "fullResponse": true, "neverError": true } }
+        }
+      }
+    },
+    {
+      "id": "7a2d3b20-0002-4c4e-9a02-000000000011",
+      "name": "Lewati (sedang diproses)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1320, -280],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Tiap menit": { "main": [[{ "node": "Baca PDF di inbox", "type": "main", "index": 0 }]] },
+    "Baca PDF di inbox": { "main": [[{ "node": "Satu per satu", "type": "main", "index": 0 }]] },
+    "Satu per satu": {
+      "main": [
+        [],
+        [{ "node": "Siapkan berkas", "type": "main", "index": 0 }]
+      ]
+    },
+    "Siapkan berkas": { "main": [[{ "node": "Kirim ke /ingest", "type": "main", "index": 0 }]] },
+    "Kirim ke /ingest": { "main": [[{ "node": "Hasil", "type": "main", "index": 0 }]] },
+    "Hasil": {
+      "main": [
+        [{ "node": "Pindah ke diproses", "type": "main", "index": 0 }],
+        [{ "node": "Tambah percobaan", "type": "main", "index": 0 }],
+        [{ "node": "Pindah ke gagal", "type": "main", "index": 0 }],
+        [{ "node": "Lewati (sedang diproses)", "type": "main", "index": 0 }]
+      ]
+    },
+    "Tambah percobaan": { "main": [[{ "node": "Tunggu Retry-After", "type": "main", "index": 0 }]] },
+    "Tunggu Retry-After": { "main": [[{ "node": "Siapkan berkas", "type": "main", "index": 0 }]] },
+    "Pindah ke diproses": { "main": [[{ "node": "Satu per satu", "type": "main", "index": 0 }]] },
+    "Pindah ke gagal": { "main": [[{ "node": "Satu per satu", "type": "main", "index": 0 }]] },
+    "Lewati (sedang diproses)": { "main": [[{ "node": "Satu per satu", "type": "main", "index": 0 }]] }
+  },
+  "pinData": {},
+  "tags": []
+}

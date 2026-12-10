@@ -29,6 +29,7 @@ services:
       # Git Bash di Windows) hanya untuk uji lokal
       # yang memakai cache LLM di folder data/samples.
       LLM_CACHE_DIR: ${LLM_CACHE_DIR:-}
+      INBOX_DIR: /app/data/inbox
       HF_HUB_ETAG_TIMEOUT: "10"
       HF_HUB_DOWNLOAD_TIMEOUT: "60"
     ports:
@@ -36,6 +37,7 @@ services:
     volumes:
       - hf_cache:/models/hf
       - ./data/samples:/app/data/samples
+      - ./data/inbox:/app/data/inbox
     depends_on:
       postgres:
         condition: service_healthy
@@ -52,10 +54,17 @@ services:
       GENERIC_TIMEZONE: Asia/Jakarta
       TZ: Asia/Jakarta
       N8N_SECURE_COOKIE: "false"
+      # Tautan form/webhook yang ditampilkan n8n memakai port host, bukan 5678.
+      WEBHOOK_URL: http://127.0.0.1:5679/
     ports:
       - "127.0.0.1:5679:5678"
     volumes:
       - n8n_data:/home/node/.n8n
+      # Simulasi ekspor JobStreet. n8n 2.x hanya boleh membaca/menulis file di
+      # ~/.n8n-files (N8N_RESTRICT_FILE_ACCESS_TO), jadi folder dipasang di sana.
+      - ./data/inbox:/home/node/.n8n-files/inbox
+      # Ekspor workflow (tanpa credential) untuk `n8n import:workflow`.
+      - ./n8n/workflows:/workflows:ro
     depends_on:
       - app
 

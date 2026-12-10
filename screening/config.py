@@ -30,6 +30,7 @@ class AppSettings:
     pipeline_timeout: float = DEFAULT_PIPELINE_TIMEOUT
     llm_cache_dir: Path | None = None  # mode pengembangan: pakai cache file LLM
     criteria_dir: Path = ROOT / "criteria"
+    inbox_dir: Path | None = None  # folder intake n8n (simulasi ekspor JobStreet)
 
 
 def _require(*names: str) -> None:
@@ -55,4 +56,5 @@ def load_app_settings() -> AppSettings:
         pipeline_timeout=float(os.getenv("PIPELINE_TIMEOUT", DEFAULT_PIPELINE_TIMEOUT)),
         llm_cache_dir=Path(cache) if cache else None,
         criteria_dir=Path(os.getenv("CRITERIA_DIR", ROOT / "criteria")),
+        inbox_dir=Path(inbox) if (inbox := os.getenv("INBOX_DIR")) else None,
     )

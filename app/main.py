@@ -20,6 +20,7 @@ from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from app.dashboard import router as dashboard_router
+from app.inbox import router as inbox_router
 from screening.db import Repository
 from screening.embed import Embedder
 from screening.extract import DeadlineExceededError, LlmClient, QuotaExceededError
@@ -47,6 +48,7 @@ class AppState:
     embedder: Embedder | None
     pipeline_timeout: float
     cache_dir: Path | None = None
+    inbox_dir: Path | None = None  # folder intake untuk /inbox/pindah
 
 
 def create_app(state: AppState | None = None) -> FastAPI:
@@ -60,6 +62,7 @@ def create_app(state: AppState | None = None) -> FastAPI:
     app = FastAPI(title="CV Screening", lifespan=lifespan)
     app.add_api_route("/health", health, methods=["GET"])
     app.add_api_route("/ingest", ingest, methods=["POST"], dependencies=[Depends(require_api_key)])
+    app.include_router(inbox_router, dependencies=[Depends(require_api_key)])
     app.include_router(dashboard_router)
     return app
 
@@ -83,7 +86,7 @@ def _production_state() -> AppState:
 
     return AppState(
         repo, settings.ingest_api_key, factory, embedder,
-        settings.pipeline_timeout, settings.llm_cache_dir,
+        settings.pipeline_timeout, settings.llm_cache_dir, settings.inbox_dir,
     )  # fmt: skip
 
 

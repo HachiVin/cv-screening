@@ -1,0 +1,219 @@
+{
+  "id": "cvIntakeForm0001",
+  "name": "Intake Form",
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "saveDataSuccessExecution": "all",
+    "saveDataErrorExecution": "all"
+  },
+  "nodes": [
+    {
+      "id": "6f1c2a10-0001-4c4e-9a01-000000000001",
+      "name": "Form Lamaran",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.6,
+      "position": [0, 0],
+      "webhookId": "6f1c2a10-0001-4c4e-9a01-0000000000aa",
+      "parameters": {
+        "formTitle": "Lamaran Kerja",
+        "formDescription": "Unggah CV Anda dalam format PDF. Data Anda hanya dipakai untuk proses seleksi rekrutmen.",
+        "formFields": {
+          "values": [
+            {
+              "fieldName": "lowongan",
+              "fieldLabel": "Lowongan yang dilamar",
+              "fieldType": "radio",
+              "fieldOptions": { "values": [{ "option": "Junior Architect" }] },
+              "requiredField": true
+            },
+            {
+              "fieldName": "cv",
+              "fieldLabel": "CV (PDF, satu file)",
+              "fieldType": "file",
+              "multipleFiles": false,
+              "acceptFileTypes": ".pdf",
+              "requiredField": true
+            },
+            {
+              "fieldName": "persetujuan",
+              "fieldLabel": "Persetujuan pemrosesan data",
+              "fieldType": "checkbox",
+              "fieldOptions": {
+                "values": [
+                  { "option": "Saya menyetujui data dalam CV saya diproses untuk keperluan seleksi rekrutmen." }
+                ]
+              },
+              "limitSelection": "exact",
+              "numberOfSelections": 1,
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "lastNode",
+        "options": {
+          "path": "lamaran-cv",
+          "buttonLabel": "Kirim lamaran",
+          "appendAttribution": false
+        }
+      }
+    },
+    {
+      "id": "6f1c2a10-0001-4c4e-9a01-000000000002",
+      "name": "Siapkan kiriman",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0],
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "language": "javaScript",
+        "jsCode": "// Ambil isian dan file dari Form Trigger. Dijalankan ulang saat percobaan ulang 429,\n// karena keluaran HTTP Request tidak membawa file lagi.\nconst form = $('Form Lamaran').first();\n// Nama lowongan di form -> id lowongan di database (criteria/*.json).\nconst VACANCIES = { 'Junior Architect': 'junior_architect' };\nconst binaries = form.binary || {};\nconst key = Object.keys(binaries)[0];\nconst file = key ? binaries[key] : null;\nconst consent = form.json.persetujuan;\nconst consentOk = Array.isArray(consent) ? consent.length > 0 : Boolean(consent);\nconst name = (file && file.fileName ? file.fileName : '').toLowerCase();\nconst isPdf = Boolean(file) && ((file.mimeType || '').toLowerCase() === 'application/pdf' || name.endsWith('.pdf'));\nconst lowonganId = VACANCIES[form.json.lowongan] || null;\nconst item = {\n  json: { lowongan_id: lowonganId, sumber: 'form', valid: Boolean(isPdf && consentOk && lowonganId) },\n};\nif (file) item.binary = { cv: file };\nreturn [item];\n"
+      }
+    },
+    {
+      "id": "6f1c2a10-0001-4c4e-9a01-000000000003",
+      "name": "Data valid?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [480, 0],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 2,
+        "output": "={{ $json.valid ? 0 : 1 }}"
+      }
+    },
+    {
+      "id": "6f1c2a10-0001-4c4e-9a01-000000000004",
+      "name": "Kirim ke /ingest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, -100],
+      "credentials": {
+        "httpHeaderAuth": { "name": "cv-screening-api" }
+      },
+      "parameters": {
+        "method": "POST",
+        "url": "http://app:8000/ingest",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            { "parameterType": "formData", "name": "lowongan_id", "value": "={{ $json.lowongan_id }}" },
+            { "parameterType": "formData", "name": "sumber", "value": "form" },
+            { "parameterType": "formBinaryData", "name": "file", "inputDataFieldName": "cv" }
+          ]
+        },
+        "options": {
+          "timeout": 300000,
+          "response": { "response": { "fullResponse": true, "neverError": true } }
+        }
+      }
+    },
+    {
+      "id": "6f1c2a10-0001-4c4e-9a01-000000000005",
+      "name": "Hasil",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [960, -100],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 4,
+        "output": "={{ $json.statusCode === 200 ? 0 : $json.statusCode === 409 ? 1 : ($json.statusCode === 429 && $runIndex < 2) ? 2 : 3 }}"
+      }
+    },
+    {
+      "id": "6f1c2a10-0001-4c4e-9a01-000000000006",
+      "name": "Tunggu Retry-After",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [1200, 100],
+      "webhookId": "6f1c2a10-0001-4c4e-9a01-0000000000bb",
+      "parameters": {
+        "resume": "timeInterval",
+        "amount": "={{ Math.min(Math.max(Number(($json.headers || {})['retry-after']) || 20, 1), 60) }}",
+        "unit": "seconds"
+      }
+    },
+    {
+      "id": "6f1c2a10-0001-4c4e-9a01-000000000007",
+      "name": "Diterima",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [1200, -300],
+      "webhookId": "6f1c2a10-0001-4c4e-9a01-0000000000c1",
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "Terima kasih",
+        "completionMessage": "CV sudah diterima."
+      }
+    },
+    {
+      "id": "6f1c2a10-0001-4c4e-9a01-000000000008",
+      "name": "Duplikat",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [1200, -150],
+      "webhookId": "6f1c2a10-0001-4c4e-9a01-0000000000c2",
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "CV sudah ada",
+        "completionMessage": "CV ini sudah pernah dikirim."
+      }
+    },
+    {
+      "id": "6f1c2a10-0001-4c4e-9a01-000000000009",
+      "name": "Gagal",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [1440, -100],
+      "webhookId": "6f1c2a10-0001-4c4e-9a01-0000000000c3",
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "Maaf",
+        "completionMessage": "CV belum dapat diproses saat ini. Silakan coba lagi beberapa saat lagi."
+      }
+    },
+    {
+      "id": "6f1c2a10-0001-4c4e-9a01-000000000010",
+      "name": "Isian tidak valid",
+      "type": "n8n-nodes-base.form",
+      "typeVersion": 2.5,
+      "position": [720, 150],
+      "webhookId": "6f1c2a10-0001-4c4e-9a01-0000000000c4",
+      "parameters": {
+        "operation": "completion",
+        "respondWith": "text",
+        "completionTitle": "CV belum diterima",
+        "completionMessage": "Pastikan file berformat PDF, lowongan dipilih, dan persetujuan dicentang, lalu kirim ulang."
+      }
+    }
+  ],
+  "connections": {
+    "Form Lamaran": { "main": [[{ "node": "Siapkan kiriman", "type": "main", "index": 0 }]] },
+    "Siapkan kiriman": { "main": [[{ "node": "Data valid?", "type": "main", "index": 0 }]] },
+    "Data valid?": {
+      "main": [
+        [{ "node": "Kirim ke /ingest", "type": "main", "index": 0 }],
+        [{ "node": "Isian tidak valid", "type": "main", "index": 0 }]
+      ]
+    },
+    "Kirim ke /ingest": { "main": [[{ "node": "Hasil", "type": "main", "index": 0 }]] },
+    "Hasil": {
+      "main": [
+        [{ "node": "Diterima", "type": "main", "index": 0 }],
+        [{ "node": "Duplikat", "type": "main", "index": 0 }],
+        [{ "node": "Tunggu Retry-After", "type": "main", "index": 0 }],
+        [{ "node": "Gagal", "type": "main", "index": 0 }]
+      ]
+    },
+    "Tunggu Retry-After": { "main": [[{ "node": "Siapkan kiriman", "type": "main", "index": 0 }]] }
+  },
+  "pinData": {},
+  "tags": []
+}
