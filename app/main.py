@@ -1,5 +1,8 @@
 """FastAPI: /ingest, /health, dan dashboard HR (app/dashboard.py).
 
+Setelah hasil (atau kegagalan) tersimpan, notifikasi DingTalk dimasukkan ke antrean
+latar (screening/notify.py); kegagalan kirim tidak memengaruhi respons /ingest.
+
 /ingest berjalan sinkron (PoC). Batas waktunya PIPELINE_TIMEOUT detik: jeda 429
 Groq dan timeout HTTP tidak boleh melewati batas itu (lihat GroqClient.deadline).
 """
@@ -12,7 +15,7 @@ import secrets
 import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Annotated
 
@@ -21,9 +24,17 @@ from fastapi.responses import JSONResponse
 
 from app.dashboard import router as dashboard_router
 from app.inbox import router as inbox_router
+from app.views import display_name
 from screening.db import Repository
 from screening.embed import Embedder
 from screening.extract import DeadlineExceededError, LlmClient, QuotaExceededError
+from screening.notify import (
+    DingTalkConfig,
+    DingTalkNotifier,
+    NotificationQueue,
+    failure_notice,
+    success_notice,
+)
 from screening.pipeline import (
     InvalidPdfError,
     NeedsOcrError,
@@ -49,6 +60,9 @@ class AppState:
     pipeline_timeout: float
     cache_dir: Path | None = None
     inbox_dir: Path | None = None  # folder intake untuk /inbox/pindah
+    notifier: DingTalkNotifier = field(
+        default_factory=lambda: DingTalkNotifier(DingTalkConfig())  # tidak dikonfigurasi
+    )
 
 
 def create_app(state: AppState | None = None) -> FastAPI:
@@ -56,8 +70,12 @@ def create_app(state: AppState | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        app.state.deps = state or _production_state()
+        app.state.deps = deps_ = state or _production_state()
+        app.state.notifications = NotificationQueue(
+            deps_.notifier, lambda kandidat_id, step: deps_.repo.save_steps(kandidat_id, [step])
+        )
         yield
+        app.state.notifications.drain(timeout=90)
 
     app = FastAPI(title="CV Screening", lifespan=lifespan)
     app.add_api_route("/health", health, methods=["GET"])
@@ -68,7 +86,7 @@ def create_app(state: AppState | None = None) -> FastAPI:
 
 
 def _production_state() -> AppState:
-    from screening.config import ROOT, load_app_settings, load_settings
+    from screening.config import ROOT, load_app_settings, load_dingtalk_config, load_settings
     from screening.db import PostgresRepository
     from screening.embed import E5Embedder, embedding_available
     from screening.extract import GroqClient
@@ -84,9 +102,11 @@ def _production_state() -> AppState:
     def factory(deadline: float | None) -> LlmClient:
         return GroqClient(llm.groq_api_key, llm.llm_model, deadline=deadline)
 
+    dingtalk = load_dingtalk_config()
+    log.info("notifikasi DingTalk: %s", "aktif" if dingtalk.configured else "tidak dikonfigurasi")
     return AppState(
-        repo, settings.ingest_api_key, factory, embedder,
-        settings.pipeline_timeout, settings.llm_cache_dir, settings.inbox_dir,
+        repo, settings.ingest_api_key, factory, embedder, settings.pipeline_timeout,
+        settings.llm_cache_dir, settings.inbox_dir, DingTalkNotifier(dingtalk),
     )  # fmt: skip
 
 
@@ -133,7 +153,8 @@ def ingest(
         criteria, lambda: state.client_factory(deadline), state.embedder, state.cache_dir,
         Path(file.filename or "cv").stem, deadline=deadline,
     )  # fmt: skip
-    return _run_and_save(state, kandidat_id, data, file.filename or "", ctx)
+    queue: NotificationQueue = request.app.state.notifications
+    return _run_and_save(state, queue, kandidat_id, data, file.filename or "", ctx)
 
 
 def _claim_candidate(repo: Repository, lowongan_id: str, sumber: str, digest: str) -> int:
@@ -157,21 +178,42 @@ def _claim_candidate(repo: Repository, lowongan_id: str, sumber: str, digest: st
 
 
 def _run_and_save(
-    state: AppState, kandidat_id: int, data: bytes, filename: str, ctx: PipelineContext
-) -> JSONResponse:
-    rec = StepRecorder(ctx.deadline)
+    state: AppState, queue: NotificationQueue, kandidat_id: int, data: bytes, filename: str,
+    ctx: PipelineContext,
+) -> JSONResponse:  # fmt: skip
+    rec, vacancy = StepRecorder(ctx.deadline), ctx.criteria.lowongan
     try:
         result = run_pipeline(data, ctx, rec)
     except Exception as exc:
         state.repo.save_failure(kandidat_id, f"{type(exc).__name__}: {exc}", rec.steps)
+        queue.submit(
+            kandidat_id, failure_notice(kandidat_id, filename, vacancy, _failure_reason(exc))
+        )
         raise _http_error(exc, kandidat_id) from exc
     state.repo.save_success(kandidat_id, filename, result)
     state.repo.save_steps(kandidat_id, rec.steps)
     score = result.score
+    name = display_name(result.masked.found.names)
+    queue.submit(kandidat_id, success_notice(
+        kandidat_id, name, vacancy, score.total, score.category, score.flags, score.reasons,
+    ))  # fmt: skip
     return JSONResponse({
         "kandidat_id": kandidat_id, "kategori": score.category, "skor": score.total,
         "tanda": score.flags,
     })  # fmt: skip
+
+
+def _failure_reason(exc: Exception) -> str:
+    """Alasan gagal untuk notifikasi HR, tanpa pesan teknis (bisa memuat isi CV)."""
+    if isinstance(exc, QuotaExceededError):
+        return "kuota LLM habis (429); n8n akan mencoba ulang"
+    if isinstance(exc, DeadlineExceededError):
+        return "melebihi batas waktu pemrosesan"
+    if isinstance(exc, NeedsOcrError):
+        return "PDF tanpa teks (perlu OCR)"
+    if isinstance(exc, InvalidPdfError):
+        return "berkas bukan PDF yang bisa dibaca"
+    return "kesalahan internal; lihat jejak langkah di dashboard"
 
 
 def _http_error(exc: Exception, kandidat_id: int) -> HTTPException:

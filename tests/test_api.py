@@ -91,8 +91,11 @@ def test_ingest_runs_pipeline_and_stores_personal_data_separately(setup) -> None
     assert "Rina" not in result.masked.masked_text and "rina@" not in result.masked.masked_text
     assert repo.personal[1]["nama_file"] == "Rina Kartika CV.pdf"
     assert result.similarities is not None and len(result.similarities) == 2
+    client.app.state.notifications.drain()
     steps = [s.langkah for s in repo.steps[1]]
-    assert steps == ["baca_pdf", "samarkan", "ekstraksi", "penilaian", "embedding", "skor"]
+    assert steps == ["baca_pdf", "samarkan", "ekstraksi", "penilaian", "embedding", "skor",
+                     "notifikasi"]  # fmt: skip
+    assert repo.steps[1][-1].catatan == "tidak dikonfigurasi"
 
 
 def test_duplicate_file_is_rejected_without_llm_call(setup) -> None:
@@ -113,7 +116,10 @@ def test_quota_error_returns_429_and_failed_candidate_can_be_retried(setup) -> N
     first = post(client, pdf)
     assert first.status_code == 429 and first.headers["retry-after"] == "30"
     assert repo.candidates[1]["status"] == "gagal"
-    assert repo.steps[1][-1].langkah == "ekstraksi" and repo.steps[1][-1].status == "gagal"
+    client.app.state.notifications.drain()
+    failed = [s for s in repo.steps[1] if s.status == "gagal"]
+    assert [s.langkah for s in failed] == ["ekstraksi"]
+    assert repo.steps[1][-1].langkah == "notifikasi"
     flags["quota"] = False
     assert post(client, pdf).status_code == 200
     assert repo.candidates[1]["status"] == "selesai" and len(repo.candidates) == 1

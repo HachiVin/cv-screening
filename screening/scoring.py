@@ -207,6 +207,17 @@ def build_flags(
     return flags
 
 
+# Konfirmasi rutin yang dimiliki semua kandidat (kriteria "selalu" + soft skill).
+# Dipakai dashboard (filter) dan notifikasi (tidak ikut dikirim).
+ROUTINE_FLAG_MARKERS = ("ketersediaan bergabung", "soft skill")
+
+
+def is_routine_flag(text: str) -> bool:
+    """True bila tanda adalah konfirmasi rutin, bukan temuan khusus kandidat."""
+    lowered = text.lower()
+    return any(marker in lowered for marker in ROUTINE_FLAG_MARKERS)
+
+
 def project_date_flags(extraction: CvExtraction, today: date) -> list[str]:
     """Tahun di deskripsi pekerjaan yang berada di luar periode kerjanya."""
     flags: list[str] = []

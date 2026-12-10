@@ -14,7 +14,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 
 from screening.experience import LabeledJob, count_months
 from screening.extract import normalize, quote_in_text
-from screening.scoring import CAT_REVIEW, REJECT, SHORTLIST
+from screening.scoring import CAT_REVIEW, REJECT, ROUTINE_FLAG_MARKERS, SHORTLIST
 
 WIB = timezone(timedelta(hours=7), "WIB")
 CATEGORIES = (SHORTLIST, CAT_REVIEW, REJECT)
@@ -34,7 +34,7 @@ FLAG_KINDS: list[tuple[str, str, tuple[str, ...]]] = [
     ("klaim", "Klaim pengalaman tidak sesuai", ("klaim ",)),
     ("tanggal_proyek", "Tanggal proyek di luar periode", ("tanggal proyek di luar",)),
     ("periode_tahun", "Periode hanya tahun", ("hanya tahun yang tertulis",)),
-    ("rutin", "Konfirmasi rutin (semua kandidat)", ("ketersediaan bergabung", "soft skill")),
+    ("rutin", "Konfirmasi rutin (semua kandidat)", ROUTINE_FLAG_MARKERS),
 ]
 FLAG_LABELS = {key: label for key, label, _ in FLAG_KINDS} | {"lainnya": "Lainnya"}
 

@@ -58,3 +58,15 @@ def load_app_settings() -> AppSettings:
         criteria_dir=Path(os.getenv("CRITERIA_DIR", ROOT / "criteria")),
         inbox_dir=Path(inbox) if (inbox := os.getenv("INBOX_DIR")) else None,
     )
+
+
+def load_dingtalk_config():
+    """Konfigurasi robot DingTalk. Kosong = notifikasi dilewati ("tidak dikonfigurasi")."""
+    from screening.notify import DingTalkConfig
+
+    load_dotenv(ROOT / ".env")
+    return DingTalkConfig(
+        webhook_url=os.getenv("DINGTALK_WEBHOOK_URL", ""),
+        secret=os.getenv("DINGTALK_SECRET", ""),
+        dashboard_url=os.getenv("DASHBOARD_URL") or "http://127.0.0.1:8200",
+    )
