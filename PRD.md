@@ -157,8 +157,9 @@ Ambang 70/50 adalah usulan awal; dievaluasi terhadap ranking referensi.
 ## 8. Evaluasi
 
 - Ranking referensi (satu penilai, bukan HR):
-  1 Kandidat 1 (Shortlist), 2 Kandidat 4 (Shortlist), 3 Kandidat 2 (Shortlist),
-  4 Kandidat 3 (Perlu ditinjau), 5 Kandidat 5 (Tidak lolos).
+  peringkat 1 Kandidat 1 (Shortlist), 2 Kandidat 4 (Shortlist),
+  3 Kandidat 2 (Shortlist), 4 Kandidat 3 (Perlu ditinjau),
+  5 Kandidat 5 (Tidak lolos). Nomor kandidat = nomor berkas CV Sample 1–5.
   Kandidat 1 dan Kandidat 4 sangat dekat; urutan keduanya boleh tertukar.
 - Diukur: kecocokan kategori per kandidat, kecocokan urutan, ketepatan
   ekstraksi per kolom (diperiksa manual), jumlah kutipan yang gagal dicek,

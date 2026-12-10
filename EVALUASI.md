@@ -16,7 +16,8 @@ tersimpan, tanpa memanggil Groq lagi. Angka yang tidak tersedia ditulis
 
 Sampel: **5 CV** untuk satu lowongan (Junior Architect). Model: Groq
 `openai/gpt-oss-20b`. Semua angka berlaku untuk n = 5 dan bukan akurasi umum
-(PRD 8).
+(PRD 8). Kandidat ditulis "Kandidat N" sesuai nomor berkas CV Sample N; nama
+asli tidak dicantumkan.
 
 ## 1. Perbandingan dengan ranking referensi (PRD 8)
 
