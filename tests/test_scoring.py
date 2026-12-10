@@ -191,8 +191,8 @@ def test_overqualified_flag() -> None:
 # ---------------------------------------------------------------- gerbang di ambang batas
 
 
-def rudi_like(drafter_months: tuple[str, str] = ("2021-11", "present")) -> CvExtraction:
-    """Kasus Rudi: drafter 'tidak' panjang + 7 bulan relevan -> gerbang Gugur."""
+def borderline_like(drafter_months: tuple[str, str] = ("2021-11", "present")) -> CvExtraction:
+    """Kasus ambang batas: drafter 'tidak' panjang + 7 bulan relevan -> gerbang Gugur."""
     return candidate(
         experiences=[
             {
@@ -214,8 +214,8 @@ def borderline(flags: list[str]) -> list[str]:
     return [f for f in flags if f.startswith("gerbang di ambang batas")]
 
 
-def test_borderline_flag_for_rudi_case_keeps_category() -> None:
-    result = score_candidate(rudi_like(), ["tidak", "relevan"], {}, CRITERIA, TODAY)
+def test_borderline_flag_for_borderline_case_keeps_category() -> None:
+    result = score_candidate(borderline_like(), ["tidak", "relevan"], {}, CRITERIA, TODAY)
     assert result.gates["pengalaman"].status == FAIL
     assert result.category == REJECT
     [flag] = borderline(result.flags)
@@ -225,14 +225,14 @@ def test_borderline_flag_for_rudi_case_keeps_category() -> None:
 def test_no_borderline_flag_when_relabel_is_not_enough() -> None:
     # drafter hanya 6 bulan: 6 + 7 = 13 < 24, tetap Gugur
     result = score_candidate(
-        rudi_like(("2023-01", "2023-06")), ["tidak", "relevan"], {}, CRITERIA, TODAY
+        borderline_like(("2023-01", "2023-06")), ["tidak", "relevan"], {}, CRITERIA, TODAY
     )
     assert result.gates["pengalaman"].status == FAIL
     assert borderline(result.flags) == []
 
 
 def test_no_borderline_flag_when_gate_not_failed() -> None:
-    result = score_candidate(rudi_like(), ["sebagian", "relevan"], {}, CRITERIA, TODAY)
+    result = score_candidate(borderline_like(), ["sebagian", "relevan"], {}, CRITERIA, TODAY)
     assert result.gates["pengalaman"].status == REVIEW
     assert borderline(result.flags) == []
 

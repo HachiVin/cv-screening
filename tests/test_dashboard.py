@@ -154,10 +154,10 @@ def test_criteria_page_is_read_only(app_client) -> None:
 
 
 def test_flag_kind_and_sorting() -> None:
-    rudi = "gerbang di ambang batas: gerbang pengalaman menjadi Perlu ditinjau bila ..."
-    assert views.flag_kind(rudi) == "ambang"
+    ambang = "gerbang di ambang batas: gerbang pengalaman menjadi Perlu ditinjau bila ..."
+    assert views.flag_kind(ambang) == "ambang"
     assert views.flag_kind("kutipan label pekerjaan #1 tidak ditemukan di CV") == "kutipan"
-    assert views.special_flags([rudi, "konfirmasi soft skill saat wawancara: x"]) == [rudi]
+    assert views.special_flags([ambang, "konfirmasi soft skill saat wawancara: x"]) == [ambang]
     rows = [
         {"id": i, "status": "selesai", "total": t, "kategori": "Shortlist", "tanda": [],
          "diterima_pada": "2026-12-10T01:00:00+00:00", "nama": None}

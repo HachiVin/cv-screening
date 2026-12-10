@@ -107,10 +107,10 @@ def test_leak_check_detects_unmasked_text(result) -> None:
 
 
 def test_name_skips_title_and_spaced_heading() -> None:
-    text = "CURRICULUM VITAE\nA R C H I T E C T\nDani\nP R O F I L E\n"
+    text = "CURRICULUM VITAE\nA R C H I T E C T\nRudi\nP R O F I L E\n"
     assert detect_names(text) == ["Rudi"]
 
 
 def test_single_word_name_with_broken_spacing() -> None:
-    masked = mask_pii("Rudi\nProyek oleh R udi dan RUDI, bukan Daniel.\n").masked_text
-    assert masked.split("\n")[1] == "Proyek oleh [NAMA] dan [NAMA], bukan Daniel."
+    masked = mask_pii("Rudi\nProyek oleh R udi dan RUDI, bukan Rudiyanto.\n").masked_text
+    assert masked.split("\n")[1] == "Proyek oleh [NAMA] dan [NAMA], bukan Rudiyanto."

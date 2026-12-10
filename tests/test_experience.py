@@ -31,7 +31,7 @@ def test_highest_label_wins_per_month() -> None:
     assert (result.relevan, result.sebagian, result.total) == (3, 9, 12)
 
 
-def test_yoga_like_history() -> None:
+def test_long_mixed_history() -> None:
     """Pola CV 1 dibuat ulang: satu pekerjaan panjang menumpuk hampir semua pekerjaan lain."""
     jobs = [
         job("sebagian", "2023-09", "present", "interior designer"),
