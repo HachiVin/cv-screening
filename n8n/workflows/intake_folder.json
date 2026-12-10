@@ -65,7 +65,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "// Dua pola: PDF langsung di root inbox (hanya untuk dicatat) dan PDF di\n// inbox/<subfolder>/. diproses/ dan gagal/ ada satu tingkat lebih dalam, jadi tidak terbaca.\nconst ROOT = '/home/node/.n8n-files/inbox';\nreturn [\n  { json: { pola: `${ROOT}/*.{pdf,PDF}` } },\n  { json: { pola: `${ROOT}/*/*.{pdf,PDF}` } },\n];\n"
+        "jsCode": "// Dua pola: CV (PDF/DOCX) langsung di root inbox (hanya untuk dicatat) dan CV di\n// inbox/<subfolder>/. diproses/ dan gagal/ ada satu tingkat lebih dalam, jadi tidak terbaca.\nconst ROOT = '/home/node/.n8n-files/inbox';\nreturn [\n  { json: { pola: `${ROOT}/*.{pdf,PDF,docx,DOCX}` } },\n  { json: { pola: `${ROOT}/*/*.{pdf,PDF,docx,DOCX}` } },\n];\n"
       }
     },
     {

@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import TypeVar
 
 from screening.assess import AssessmentResult, assess_cv, assess_with_cache
+from screening.docx_reader import DOC, DOCX, PDF, detect_format, read_docx_bytes
 from screening.embed import Embedder, JobSimilarity, job_similarities
 from screening.extract import (
     CallLog,
@@ -36,7 +37,11 @@ class NeedsOcrError(RuntimeError):
 
 
 class InvalidPdfError(RuntimeError):
-    """File yang dikirim bukan PDF yang bisa dibaca."""
+    """File yang dikirim bukan PDF/DOCX yang bisa dibaca."""
+
+
+class UnsupportedFormatError(InvalidPdfError):
+    """Format berkas tidak didukung (mis. .doc lama). Hanya PDF dan DOCX."""
 
 
 @dataclass
@@ -134,8 +139,16 @@ def run_pipeline(data: bytes, ctx: PipelineContext, rec: StepRecorder) -> Pipeli
 
 
 def _read(data: bytes) -> PdfText:
+    """Baca PDF atau DOCX; format dikenali dari isi berkas, bukan nama."""
+    kind = detect_format(data)
+    if kind == DOC:
+        raise UnsupportedFormatError(
+            "format .doc lama tidak didukung; simpan ulang sebagai .docx atau PDF"
+        )
+    if kind not in (PDF, DOCX):
+        raise UnsupportedFormatError("format berkas tidak didukung; kirim PDF atau DOCX")
     try:
-        return read_pdf_bytes(data)
+        return read_pdf_bytes(data) if kind == PDF else read_docx_bytes(data)
     except ValueError as exc:
         raise InvalidPdfError(str(exc)) from exc
 

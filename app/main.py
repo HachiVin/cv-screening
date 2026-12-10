@@ -41,6 +41,7 @@ from screening.pipeline import (
     NeedsOcrError,
     PipelineContext,
     StepRecorder,
+    UnsupportedFormatError,
     run_pipeline,
 )
 
@@ -238,8 +239,10 @@ def _failure_reason(exc: Exception) -> str:
         return "melebihi batas waktu pemrosesan"
     if isinstance(exc, NeedsOcrError):
         return "PDF tanpa teks (perlu OCR)"
+    if isinstance(exc, UnsupportedFormatError):
+        return "format berkas tidak didukung (hanya PDF atau DOCX)"
     if isinstance(exc, InvalidPdfError):
-        return "berkas bukan PDF yang bisa dibaca"
+        return "berkas bukan PDF/DOCX yang bisa dibaca"
     return "kesalahan internal; lihat jejak langkah di dashboard"
 
 

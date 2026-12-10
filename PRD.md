@@ -15,7 +15,7 @@ seminimal mungkin dan setiap keputusan bisa dijelaskan.
 Masuk:
 - Intake CV dari dua sumber lewat n8n: form lamaran dan folder (simulasi ekspor
   JobStreet). Satu pipeline untuk semua sumber.
-- Baca PDF, samarkan data pribadi, ekstraksi terstruktur, saring, nilai,
+- Baca CV (PDF atau DOCX), samarkan data pribadi, ekstraksi terstruktur, saring, nilai,
   ranking, kategori, alasan, dan tanda konfirmasi.
 - Dashboard web (FastAPI + HTML) dan ekspor CSV.
 - Notifikasi per kandidat ke grup DingTalk HR (custom robot webhook, keamanan
@@ -42,7 +42,7 @@ Tidak masuk (disebut di presentasi sebagai pengembangan):
 ## 3. Alur
 
 ```
-Form / Folder ─► n8n ─► POST /ingest ─► 1 baca PDF ─► 2 samarkan data pribadi
+Form / Folder ─► n8n ─► POST /ingest ─► 1 baca PDF/DOCX ─► 2 samarkan data pribadi
 ─► 3 ekstraksi (LLM) ─► 4 rapikan & hitung (kode) ─► 5 saring & nilai
 ─► 6 ranking & kategori (kode) ─► 7 simpan & dashboard ─► 8 notifikasi DingTalk
 ```
@@ -56,6 +56,7 @@ membuat draf kriteria dari deskripsi lowongan adalah pengembangan.
 | Tahap | Pilihan | Catatan |
 | --- | --- | --- |
 | Baca PDF | PyMuPDF, teks per blok diurutkan per kolom | OCR Tesseract hanya bila PDF tanpa teks |
+| Baca DOCX | python-docx: header, paragraf dan tabel sesuai urutan dokumen (termasuk kotak teks), footer | Format dikenali dari isi berkas. `.doc` lama dan format lain ditolak (422) |
 | Samarkan data pribadi | Regex (email, HP, tanggal lahir, alamat) + nama dari baris teratas, lalu nama dicari ulang di seluruh teks | Data asli di tabel terpisah |
 | Ekstraksi | Groq `openai/gpt-oss-20b`, output JSON divalidasi Pydantic | Teks yang dikirim sudah disamarkan |
 | Relevansi pengalaman | LLM memberi label per pekerjaan + kutipan bukti | Diperiksa silang dengan embedding (bagian 6.2) |

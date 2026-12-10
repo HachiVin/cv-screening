@@ -56,7 +56,7 @@ flowchart LR
 
 ```
 Form / Folder ─► n8n ─► POST /ingest
-  1 baca PDF (PyMuPDF, urutan per kolom)
+  1 baca PDF (PyMuPDF, urutan per kolom) atau DOCX (python-docx, urutan dokumen)
   2 samarkan data pribadi (regex + nama)      ─► data asli ke skema `pribadi`
   3 ekstraksi terstruktur (LLM → Pydantic, kutipan dicek)
   4 label relevansi + kompetensi (LLM, kutipan dicek)
@@ -80,6 +80,7 @@ metode pembayaran.
 | Bagian | Pilihan | Alasan singkat |
 | --- | --- | --- |
 | Baca PDF | PyMuPDF 1.25.5 | Teks per blok, bisa diurutkan per kolom. Versi dikunci sama di host dan Docker. |
+| Baca DOCX | python-docx 1.2.0 | Paragraf, tabel, kotak teks, header, dan footer sesuai urutan dokumen. |
 | LLM | Groq `openai/gpt-oss-20b` | Tier gratis, cepat, mendukung keluaran JSON. Keluarannya divalidasi Pydantic. |
 | Embedding | `intfloat/multilingual-e5-small` (CPU) | Lokal dan multibahasa. Hanya informasi (EVALUASI 4). |
 | API & dashboard | FastAPI + Jinja2 | Sederhana, tanpa framework JS. |
@@ -175,10 +176,11 @@ Aturan notifikasi (PRD 2):
 ## Cara memakai
 
 - **Form lamaran:** http://127.0.0.1:5679/form/lamaran-cv
-  - Kandidat memilih lowongan, mengunggah satu PDF, dan mencentang persetujuan.
+  - Kandidat memilih lowongan, mengunggah satu CV (PDF atau DOCX), dan mencentang persetujuan.
+  - `.doc` lama dan format lain ditolak dengan pesan yang jelas.
   - Kandidat hanya melihat "CV sudah diterima", "CV ini sudah pernah dikirim",
     atau pesan umum bila gagal. Skor dan kategori tidak pernah ditampilkan.
-- **Folder:** taruh PDF di `data/inbox/<id_lowongan>/`, misalnya
+- **Folder:** taruh CV (`.pdf` atau `.docx`) di `data/inbox/<id_lowongan>/`, misalnya
   `data/inbox/junior_architect/`.
   - n8n memeriksa folder tiap menit dan memproses berkas satu per satu.
   - Berkas yang berhasil dipindah ke `diproses/`, yang gagal ke `gagal/`.
@@ -254,7 +256,7 @@ karena berisi data pribadi dan dokumen internal.
 ## Struktur folder
 
 ```
-screening/          pipeline: pdf_reader, pii, extract, assess, experience,
+screening/          pipeline: pdf_reader, docx_reader, pii, extract, assess, experience,
                     scoring, embed, notify, pipeline, db, config, e2e, stability
 app/                FastAPI: main (/ingest), inbox (/inbox/pindah), dashboard, views
 app/templates/      halaman dashboard (Jinja2)
@@ -278,7 +280,7 @@ PRD.md, EVALUASI.md
 - **Atribut yang tidak dinilai:** usia, jenis kelamin, agama, status
   pernikahan, foto, dan nama kampus (PRD 7).
 - **Endpoint terlindung:** `/ingest` dan `/inbox/*` wajib memakai header
-  `X-API-Key`. `/inbox/pindah` hanya menerima nama berkas `.pdf` di dalam
+  `X-API-Key`. `/inbox/pindah` hanya menerima nama berkas `.pdf`/`.docx` di dalam
   `data/inbox/<id_lowongan>/` dan tujuan `diproses`/`gagal`. Path traversal
   ditolak.
 - **Belum untuk produksi:** dashboard dan form hanya untuk penggunaan lokal dan

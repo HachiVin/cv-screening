@@ -283,7 +283,7 @@ def test_pipeline_failure_is_notified(ingest_with, dingtalk) -> None:
     assert response.status_code == 422
     [request] = dingtalk.requests
     text = request["body"]["markdown"]["text"]
-    assert "Gagal diproses" in text and "berkas bukan PDF yang bisa dibaca" in text
+    assert "Gagal diproses" in text and "berkas bukan PDF/DOCX yang bisa dibaca" in text
     assert (repo.steps[1][-1].langkah, repo.steps[1][-1].status) == ("notifikasi_gagal", "ok")
 
 

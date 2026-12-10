@@ -5,7 +5,7 @@ n8n 2.48.7 (image dikunci di docker-compose.yml) berjalan di http://127.0.0.1:56
 | File | Workflow | Pemicu |
 | --- | --- | --- |
 | `workflows/intake_form.json` | Intake Form | Form Trigger, http://127.0.0.1:5679/form/lamaran-cv |
-| `workflows/intake_folder.json` | Intake Folder | Schedule Trigger tiap menit, membaca `data/inbox/<id_lowongan>/*.pdf` |
+| `workflows/intake_folder.json` | Intake Folder | Schedule Trigger tiap menit, membaca `data/inbox/<id_lowongan>/*.pdf` dan `*.docx` |
 
 Keduanya memanggil app lewat jaringan internal compose (`http://app:8000`).
 
@@ -14,13 +14,13 @@ Keduanya memanggil app lewat jaringan internal compose (`http://app:8000`).
 ```
 data/inbox/
   junior_architect/          <- nama subfolder = id lowongan (criteria/junior_architect.json)
-    CV baru.pdf              <- diproses
+    CV baru.pdf              <- diproses (juga .docx)
     diproses/                <- berhasil, atau sudah pernah dikirim
     gagal/                   <- gagal diproses
 ```
 
 - Nama subfolder dikirim ke `/ingest` sebagai `lowongan_id`.
-- PDF yang ada langsung di root `data/inbox/`, atau di subfolder yang bukan id
+- CV yang ada langsung di root `data/inbox/`, atau di subfolder yang bukan id
   lowongan di database, **tidak diproses**. Berkasnya dibiarkan, dan alasannya
   tercatat di log eksekusi n8n (node "Dilewati (lihat alasan)").
 - `data/inbox/` ada di `.gitignore`.
@@ -73,7 +73,7 @@ sebelum Publish.
 - Execute Command dan Local File Trigger dimatikan secara default
   (`NODES_EXCLUDE`) dan sengaja tidak diaktifkan. Pemindahan berkas folder
   dilakukan app lewat `POST /inbox/pindah` (API key; id lowongan harus sah dan ada
-  di database; hanya nama berkas `.pdf` di dalam `inbox/<id_lowongan>/`; tujuan
+  di database; hanya nama berkas `.pdf` atau `.docx` di dalam `inbox/<id_lowongan>/`; tujuan
   hanya `diproses`/`gagal`). Daftar lowongan yang sah diambil dari
   `GET /inbox/lowongan`.
 - Read/Write Files from Disk hanya boleh mengakses `~/.n8n-files`, jadi
@@ -88,7 +88,8 @@ sebelum Publish.
 ## Perilaku
 
 - Form: pesan ke kandidat hanya "CV sudah diterima.", "CV ini sudah pernah
-  dikirim.", atau pesan umum bila gagal. Skor dan kategori tidak pernah
+  dikirim.", pesan berkas tidak terbaca (422: format bukan PDF/DOCX atau berkas
+  rusak), atau pesan umum bila gagal. Skor dan kategori tidak pernah
   ditampilkan.
 - Folder: berkas diproses satu per satu. 200, atau 409 yang statusnya
   `selesai`, dipindah ke `diproses/`. Error lain dipindah ke `gagal/`. 409 yang

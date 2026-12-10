@@ -44,6 +44,7 @@ def untouched(inbox: Path) -> bool:
     [
         "../rahasia.pdf", r"..\rahasia.pdf", "sub/x.pdf", r"sub\x.pdf", "/etc/x.pdf",
         r"C:\x.pdf", "..pdf", ".tersembunyi.pdf", "catatan.txt", "x.pdf.exe", "", " x.pdf",
+        "cv.doc", "cv.docx.exe", "../x.docx",
         "x\x00.pdf",
     ],
 )  # fmt: skip
@@ -55,6 +56,8 @@ def test_invalid_names_are_rejected(name: str) -> None:
 def test_valid_names() -> None:
     assert validate_name("CV Sample 3.pdf") == "CV Sample 3.pdf"
     assert validate_name("cv-andi_2026.PDF") == "cv-andi_2026.PDF"
+    assert validate_name("CV Rina.docx") == "CV Rina.docx"
+    assert validate_name("CV_RINA.DOCX") == "CV_RINA.DOCX"
 
 
 @pytest.mark.parametrize(

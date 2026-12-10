@@ -48,7 +48,9 @@ def test_form_path_messages_and_no_score() -> None:
     assert trigger["parameters"]["options"]["path"] == "lamaran-cv"
     assert "path" not in trigger["parameters"]  # v2.2+: path di options
     fields = {f["fieldName"]: f for f in trigger["parameters"]["formFields"]["values"]}
-    assert fields["cv"]["acceptFileTypes"] == ".pdf" and fields["cv"]["multipleFiles"] is False
+    assert (
+        fields["cv"]["acceptFileTypes"] == ".pdf,.docx" and fields["cv"]["multipleFiles"] is False
+    )
     assert (
         fields["persetujuan"]["fieldType"] == "checkbox" and fields["persetujuan"]["requiredField"]
     )
@@ -71,7 +73,8 @@ def test_folder_runs_one_by_one_and_moves_files() -> None:
     assert read["parameters"]["fileSelector"] == "={{ $json.pola }}"
     by_name = {n["name"]: n for n in workflow["nodes"]}
     patterns = by_name["Pola baca"]["parameters"]["jsCode"]
-    assert "${ROOT}/*.{pdf,PDF}" in patterns and "${ROOT}/*/*.{pdf,PDF}" in patterns
+    assert "${ROOT}/*.{pdf,PDF,docx,DOCX}" in patterns
+    assert "${ROOT}/*/*.{pdf,PDF,docx,DOCX}" in patterns
     moves = [n for n in nodes(workflow, "httpRequest")
              if n["parameters"]["url"].endswith("/inbox/pindah")]  # fmt: skip
     targets = []
@@ -130,3 +133,13 @@ def test_workflows_send_attempt_number_for_429_notification(name: str, prep: str
     assert "const MAKS_PERCOBAAN = 3;" in code and "maks_percobaan: MAKS_PERCOBAAN" in code
     retry = by_name["Hasil"]["parameters"]["output"]
     assert f"$('{prep}').item.json.percobaan < $('{prep}').item.json.maks_percobaan" in retry
+
+
+def test_form_accepts_docx_and_explains_unreadable_files() -> None:
+    by_name = {n["name"]: n for n in load("intake_form.json")["nodes"]}
+    code = by_name["Siapkan kiriman"]["parameters"]["jsCode"]
+    assert "name.endsWith('.docx')" in code and "wordprocessingml.document" in code
+    assert "name.endsWith('.doc')" not in code
+    assert "statusCode === 422 ? 4" in by_name["Hasil"]["parameters"]["output"]
+    message = by_name["Berkas tidak terbaca"]["parameters"]["completionMessage"]
+    assert "PDF atau DOCX" in message and "skor" not in message.lower()

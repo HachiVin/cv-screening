@@ -9,7 +9,7 @@ tidak bisa memindah atau menghapus berkas, jadi pemindahan dilakukan app.
 Batasan ketat:
 - id lowongan hanya huruf kecil, angka, `_` dan `-`, dan harus ada di database;
 - hanya nama berkas (bukan path), tanpa `..`, garis miring, atau awalan titik;
-- hanya `.pdf`;
+- hanya `.pdf` atau `.docx`;
 - hanya berkas yang ada langsung di dalam inbox/<id_lowongan>/;
 - tujuan hanya `diproses` atau `gagal`;
 - dilindungi header X-API-Key (dipasang di app/main.py).
@@ -25,6 +25,7 @@ from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 TARGETS = ("diproses", "gagal")
+ALLOWED_EXTENSIONS = (".pdf", ".docx")  # sama dengan format yang diterima /ingest
 # Huruf, angka, spasi, dan tanda baca umum nama berkas; tanpa pemisah path.
 _SAFE_NAME = re.compile(r"^[^/\\:*?\"<>|\x00-\x1f]+$")
 # Sama dengan nama file kriteria (criteria/<id>.json): junior_architect, dsb.
@@ -51,8 +52,8 @@ def validate_name(name: str) -> str:
         raise InboxFileError("nama berkas tidak sah")
     if name.startswith(".") or ".." in name or Path(name).name != name:
         raise InboxFileError("nama berkas tidak sah")
-    if not name.lower().endswith(".pdf"):
-        raise InboxFileError("hanya berkas .pdf")
+    if not name.lower().endswith(ALLOWED_EXTENSIONS):
+        raise InboxFileError("hanya berkas .pdf atau .docx")
     return name
 
 
