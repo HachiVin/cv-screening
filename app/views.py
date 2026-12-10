@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from datetime import UTC, date, datetime, timedelta, timezone
 
 from screening.experience import LabeledJob, count_months
@@ -62,9 +63,18 @@ def to_wib(value: datetime | str | None) -> str:
     return moment.astimezone(WIB).strftime("%d-%m-%Y %H:%M")
 
 
+_WORD_RE = re.compile(r"[^\W\d_]+")
+
+
+def pretty_name(name: str) -> str:
+    """Huruf awal kapital per kata, hanya untuk tampilan: 'WULAN' -> 'Wulan',
+    'AL-FARABI' -> 'Al-Farabi'. Data asli di database tidak diubah."""
+    return _WORD_RE.sub(lambda m: m.group(0).capitalize(), name.strip())
+
+
 def display_name(names: list[str] | None) -> str:
-    """Nama asli pertama yang terdeteksi."""
-    return names[0] if names else "(nama tidak terdeteksi)"
+    """Nama asli pertama yang terdeteksi, dirapikan untuk tampilan."""
+    return pretty_name(names[0]) if names else "(nama tidak terdeteksi)"
 
 
 def final_category(decision: dict | None, system_category: str | None) -> str | None:
@@ -106,7 +116,8 @@ def candidate_rows(
         done.append(_summary_row(row))
     key = {"skor_turun": lambda r: -r["total"], "skor_naik": lambda r: r["total"],
            "masuk": lambda r: r["diterima_pada"]}.get(urut, lambda r: -r["total"])  # fmt: skip
-    return sorted(done, key=key), other
+    ranked = [{**row, "peringkat": i} for i, row in enumerate(sorted(done, key=key), start=1)]
+    return ranked, other
 
 
 def _summary_row(row: dict) -> dict:

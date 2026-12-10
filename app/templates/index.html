@@ -35,14 +35,14 @@
 
   <table>
     <thead><tr>
-      <th>#</th><th>Nama</th><th>Sumber</th><th>Masuk (WIB)</th><th class="num">Skor</th>
+      <th class="num" title="Peringkat sesuai urutan tampil">No.</th><th>Nama</th><th>Sumber</th><th>Masuk (WIB)</th><th class="num">Skor</th>
       <th>Kategori sistem</th><th class="num" title="Tidak termasuk konfirmasi rutin yang dimiliki semua kandidat">Tanda*</th>
       <th>Keputusan HR</th>
     </tr></thead>
     <tbody>
     {% for k in kandidat %}
       <tr>
-        <td>{{ k.id }}</td>
+        <td class="num">{{ k.peringkat }}</td>
         <td><a href="/kandidat/{{ k.id }}">{{ k.nama_tampil }}</a></td>
         <td>{{ k.sumber }}</td>
         <td>{{ k.masuk }}</td>
@@ -63,11 +63,11 @@
 <section class="card">
   <h2>Gagal / sedang diproses</h2>
   <table>
-    <thead><tr><th>#</th><th>Sumber</th><th>Masuk (WIB)</th><th>Status</th><th>Keterangan</th></tr></thead>
+    <thead><tr><th>ID</th><th>Sumber</th><th>Masuk (WIB)</th><th>Status</th><th>Keterangan</th></tr></thead>
     <tbody>
     {% for k in lainnya %}
       <tr>
-        <td>{{ k.id }}</td><td>{{ k.sumber }}</td><td>{{ k.masuk }}</td>
+        <td><a href="/kandidat/{{ k.id }}">{{ k.id }}</a></td><td>{{ k.sumber }}</td><td>{{ k.masuk }}</td>
         <td>{{ badge(k.status) }}</td>
         <td class="small">{{ k.error or '-' }}</td>
       </tr>

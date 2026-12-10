@@ -166,3 +166,42 @@ def test_flag_kind_and_sorting() -> None:
     assert [r["id"] for r in views.candidate_rows(rows)[0]] == [2, 1]
     assert [r["id"] for r in views.candidate_rows(rows, urut="skor_naik")[0]] == [1, 2]
     assert json.dumps(views.to_wib("2026-12-10T01:00:00+00:00")) == '"10-12-2026 08:00"'
+
+
+@pytest.mark.parametrize(
+    ("raw", "pretty"),
+    [("WULAN", "Wulan"), ("HENDRA RIZKI", "Hendra Rizki"), ("rudi  pratama", "Rudi  Pratama"),
+     ("SITI AL-FARABI", "Siti Al-Farabi"), ("Yoga", "Yoga")],
+)  # fmt: skip
+def test_pretty_name(raw: str, pretty: str) -> None:
+    assert views.pretty_name(raw) == pretty
+
+
+def test_name_capitalized_in_page_and_csv_but_not_in_storage(app_client) -> None:
+    client, repo = app_client
+    repo.rows[1]["pribadi.data_pribadi"]["nama"] = ["RINA KARTIKA"]
+    assert "Rina Kartika" in client.get("/").text
+    detail = client.get("/kandidat/1").text
+    assert "Rina Kartika" in detail and "RINA KARTIKA" not in detail
+    csv_text = client.get("/ekspor.csv").content.decode("utf-8-sig")
+    assert "Rina Kartika" in csv_text and "RINA" not in csv_text
+    assert repo.rows[1]["pribadi.data_pribadi"]["nama"] == ["RINA KARTIKA"]
+
+
+def test_list_shows_rank_by_display_order_not_id() -> None:
+    rows = [
+        {"id": i, "status": "selesai", "total": t, "kategori": "Shortlist", "tanda": [],
+         "diterima_pada": "2026-12-10T01:00:00+00:00", "nama": None}
+        for i, t in ((7, 50.0), (9, 90.0), (3, 70.0))
+    ]  # fmt: skip
+    ranked, _ = views.candidate_rows(rows)
+    assert [(r["peringkat"], r["id"]) for r in ranked] == [(1, 9), (2, 3), (3, 7)]
+    ascending, _ = views.candidate_rows(rows, urut="skor_naik")
+    assert [(r["peringkat"], r["id"]) for r in ascending] == [(1, 7), (2, 3), (3, 9)]
+
+
+def test_index_rank_column_and_id_on_detail(app_client) -> None:
+    client, _ = app_client
+    html = client.get("/").text
+    assert ">No.</th>" in html and '<td class="num">1</td>' in html
+    assert "ID kandidat 1" in client.get("/kandidat/1").text

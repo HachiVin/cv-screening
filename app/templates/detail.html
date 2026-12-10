@@ -13,7 +13,7 @@
 {% else %}
 <div class="headline">
   <h1>{{ nama }}</h1>
-  <span class="muted">#{{ kandidat.id }} · {{ kandidat.sumber }} · masuk {{ to_wib(kandidat.diterima_pada) }} WIB</span>
+  <span class="muted">ID kandidat {{ kandidat.id }} · {{ kandidat.sumber }} · masuk {{ to_wib(kandidat.diterima_pada) }} WIB</span>
 </div>
 <div class="headline" style="margin: 8px 0 20px">
   <span class="score">{{ '%.1f' | format(skor.total) }}</span>
@@ -25,7 +25,7 @@
   <section class="card">
     <h2>Data pribadi (hanya untuk HR)</h2>
     <dl>
-      <dt>Nama</dt><dd>{{ (pribadi.nama or ['-']) | join(', ') }}</dd>
+      <dt>Nama</dt><dd>{{ (pribadi.nama or ['-']) | map('nama') | join(', ') }}</dd>
       <dt>Email</dt><dd>{{ (pribadi.email or ['-']) | join(', ') }}</dd>
       <dt>Telepon</dt><dd>{{ (pribadi.telepon or ['-']) | join(', ') }}</dd>
       <dt>Alamat</dt><dd>{{ (pribadi.alamat or ['-']) | join('; ') }}</dd>

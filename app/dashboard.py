@@ -22,6 +22,7 @@ templates.env.globals.update(
     decision_labels=views.DECISION_LABELS,
     to_wib=views.to_wib,
 )
+templates.env.filters["nama"] = views.pretty_name
 
 
 def _repo(request: Request):
