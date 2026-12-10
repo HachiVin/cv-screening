@@ -10,20 +10,49 @@ from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
+DEFAULT_PIPELINE_TIMEOUT = 240.0  # detik untuk satu /ingest (sinkron)
 
 
 @dataclass(frozen=True)
 class Settings:
-    """Konfigurasi aplikasi."""
+    """Konfigurasi LLM."""
 
     groq_api_key: str = field(repr=False)
     llm_model: str
 
 
-def load_settings() -> Settings:
-    """Baca .env di root project; gagal dengan pesan jelas bila variabel kosong."""
+@dataclass(frozen=True)
+class AppSettings:
+    """Konfigurasi API dan database."""
+
+    database_url: str = field(repr=False)
+    ingest_api_key: str = field(repr=False)
+    pipeline_timeout: float = DEFAULT_PIPELINE_TIMEOUT
+    llm_cache_dir: Path | None = None  # mode pengembangan: pakai cache file LLM
+    criteria_dir: Path = ROOT / "criteria"
+
+
+def _require(*names: str) -> None:
     load_dotenv(ROOT / ".env")
-    missing = [name for name in ("GROQ_API_KEY", "LLM_MODEL") if not os.getenv(name)]
+    missing = [name for name in names if not os.getenv(name)]
     if missing:
         raise RuntimeError(f"Variabel belum diisi di .env: {', '.join(missing)}")
+
+
+def load_settings() -> Settings:
+    """Baca konfigurasi LLM; gagal dengan pesan jelas bila variabel kosong."""
+    _require("GROQ_API_KEY", "LLM_MODEL")
     return Settings(groq_api_key=os.environ["GROQ_API_KEY"], llm_model=os.environ["LLM_MODEL"])
+
+
+def load_app_settings() -> AppSettings:
+    """Baca konfigurasi API; gagal dengan pesan jelas bila variabel kosong."""
+    _require("DATABASE_URL", "INGEST_API_KEY")
+    cache = os.getenv("LLM_CACHE_DIR")
+    return AppSettings(
+        database_url=os.environ["DATABASE_URL"],
+        ingest_api_key=os.environ["INGEST_API_KEY"],
+        pipeline_timeout=float(os.getenv("PIPELINE_TIMEOUT", DEFAULT_PIPELINE_TIMEOUT)),
+        llm_cache_dir=Path(cache) if cache else None,
+        criteria_dir=Path(os.getenv("CRITERIA_DIR", ROOT / "criteria")),
+    )

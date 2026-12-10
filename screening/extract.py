@@ -32,6 +32,7 @@ MAX_VALIDATION_RETRIES = 2
 MAX_RATE_LIMIT_RETRIES = 3
 MAX_RATE_LIMIT_WAIT = 90.0  # detik; jeda lebih lama dianggap kuota harian habis
 TEMPERATURE = 0.0
+REQUEST_TIMEOUT = 90.0  # detik per permintaan HTTP ke Groq
 MAX_COMPLETION_TOKENS = 4096  # gpt-oss memakai token penalaran; 2048 (bawaan) terpotong
 DEFAULT_CACHE_DIR = Path("data/samples/_extracted_json")
 
@@ -97,6 +98,14 @@ class ExtractionError(RuntimeError):
 
 class QuotaExceededError(RuntimeError):
     """Batas kuota Groq tercapai dan jedanya terlalu lama untuk ditunggu."""
+
+    def __init__(self, message: str, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+class DeadlineExceededError(RuntimeError):
+    """Batas waktu proses habis (mis. satu permintaan /ingest)."""
 
 
 @dataclass(frozen=True)
@@ -378,14 +387,23 @@ def save_result(result: ExtractionResult, path: Path) -> None:
 class GroqClient:
     """Klien Groq lewat API kompatibel OpenAI, dengan penanganan batas kuota (429)."""
 
-    def __init__(self, api_key: str, model: str, sleep: Callable[[float], None] = time.sleep):
+    def __init__(
+        self, api_key: str, model: str, sleep: Callable[[float], None] = time.sleep,
+        deadline: float | None = None,
+    ):  # fmt: skip
+        """`deadline`: batas waktu (time.monotonic()); jeda 429 tidak boleh melewatinya."""
         from openai import OpenAI
 
         from screening.config import GROQ_BASE_URL
 
-        self._client = OpenAI(api_key=api_key, base_url=GROQ_BASE_URL, max_retries=0)
+        timeout = REQUEST_TIMEOUT if deadline is None else max(5.0, deadline - time.monotonic())
+        self._client = OpenAI(
+            api_key=api_key, base_url=GROQ_BASE_URL, max_retries=0,
+            timeout=min(REQUEST_TIMEOUT, timeout),
+        )  # fmt: skip
         self._model = model
         self._sleep = sleep
+        self._deadline = deadline
 
     def complete(self, messages: list[dict[str, str]]) -> LlmResponse:
         """Kirim pesan; tunggu dan ulangi bila kena 429, maksimal beberapa kali."""
@@ -393,6 +411,7 @@ class GroqClient:
 
         waited = 0.0
         for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
+            self._check_deadline(0.0)
             try:
                 return self._create(messages, waited)
             except BadRequestError as exc:
@@ -419,11 +438,21 @@ class GroqClient:
         if wait > MAX_RATE_LIMIT_WAIT or attempt == MAX_RATE_LIMIT_RETRIES:
             raise QuotaExceededError(
                 f"Kuota Groq tercapai (429). Coba lagi setelah ~{wait:.0f} detik; "
-                "bila berulang, kemungkinan batas token harian free tier habis."
+                "bila berulang, kemungkinan batas token harian free tier habis.",
+                retry_after=wait,
             ) from exc
+        self._check_deadline(wait)
         log.warning("Groq 429: menunggu %.0f detik (percobaan %d)", wait, attempt + 1)
         self._sleep(wait)
         return wait
+
+    def _check_deadline(self, upcoming_wait: float) -> None:
+        if self._deadline is None:
+            return
+        if time.monotonic() + upcoming_wait >= self._deadline:
+            raise DeadlineExceededError(
+                f"Batas waktu proses habis (jeda 429 berikutnya {upcoming_wait:.0f} detik)."
+            )
 
     def _create(self, messages: list[dict[str, str]], waited: float) -> LlmResponse:
         response = self._client.chat.completions.create(

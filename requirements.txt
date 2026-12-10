@@ -1,6 +1,11 @@
 # PyMuPDF dikunci di 1.25.5: versi 1.26 ke atas diblokir Smart App Control
-# di laptop pengembang (DLL _mupdf). Naikkan hanya bila sudah dicek di host.
+# di laptop pengembang (DLL _mupdf). Container memakai versi yang sama supaya
+# hasil baca PDF identik dengan host.
 pymupdf==1.25.5
 pydantic==2.14.4
 openai==3.66.0
 python-dotenv==1.2.4
+fastapi==0.166.0
+uvicorn==0.56.0
+python-multipart==0.0.34
+psycopg[binary]==3.3.10

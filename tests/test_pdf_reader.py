@@ -120,3 +120,22 @@ def test_scanned_pdf_needs_ocr(tmp_path: Path) -> None:
     assert result.needs_ocr is True
     assert result.char_count == 0
     assert result.pages[0].has_images is True
+
+
+def test_read_pdf_bytes_matches_path(tmp_path: Path) -> None:
+    from screening.pdf_reader import read_pdf_bytes
+
+    path = tmp_path / "teks.pdf"
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((72, 72), "Pengalaman kerja arsitek di proyek rumah " * 3)
+        doc.save(path)
+    assert read_pdf_bytes(path.read_bytes()).text == read_pdf(path).text
+
+
+def test_read_pdf_bytes_rejects_non_pdf() -> None:
+    import pytest
+
+    from screening.pdf_reader import read_pdf_bytes
+
+    with pytest.raises(ValueError):
+        read_pdf_bytes(b"bukan pdf sama sekali")

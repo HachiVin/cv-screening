@@ -1,4 +1,186 @@
-"""FastAPI: /ingest, dashboard, ekspor.
+"""FastAPI: /ingest dan /health. Dashboard dan ekspor menyusul di tahap berikutnya.
 
-Belum diimplementasikan (tahap berikutnya).
+/ingest berjalan sinkron (PoC). Batas waktunya PIPELINE_TIMEOUT detik: jeda 429
+Groq dan timeout HTTP tidak boleh melewati batas itu (lihat GroqClient.deadline).
 """
+
+from __future__ import annotations
+
+import hashlib
+import logging
+import secrets
+import time
+from collections.abc import Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Annotated
+
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
+from fastapi.responses import JSONResponse
+
+from screening.db import Repository
+from screening.embed import Embedder
+from screening.extract import DeadlineExceededError, LlmClient, QuotaExceededError
+from screening.pipeline import (
+    InvalidPdfError,
+    NeedsOcrError,
+    PipelineContext,
+    StepRecorder,
+    run_pipeline,
+)
+
+log = logging.getLogger(__name__)
+
+MAX_FILE_BYTES = 10 * 1024 * 1024
+SOURCES = ("form", "folder")
+
+
+@dataclass
+class AppState:
+    """Semua dependensi API; diganti versi palsu di test."""
+
+    repo: Repository
+    api_key: str
+    client_factory: Callable[[float | None], LlmClient]  # argumen: deadline
+    embedder: Embedder | None
+    pipeline_timeout: float
+    cache_dir: Path | None = None
+
+
+def create_app(state: AppState | None = None) -> FastAPI:
+    """Buat aplikasi. Tanpa `state`, dependensi dibaca dari .env saat start."""
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        app.state.deps = state or _production_state()
+        yield
+
+    app = FastAPI(title="CV Screening", lifespan=lifespan)
+    app.add_api_route("/health", health, methods=["GET"])
+    app.add_api_route("/ingest", ingest, methods=["POST"], dependencies=[Depends(require_api_key)])
+    return app
+
+
+def _production_state() -> AppState:
+    from screening.config import ROOT, load_app_settings, load_settings
+    from screening.db import PostgresRepository
+    from screening.embed import E5Embedder, embedding_available
+    from screening.extract import GroqClient
+
+    settings, llm = load_app_settings(), load_settings()
+    repo = PostgresRepository(settings.database_url)
+    repo.apply_schema(ROOT / "sql" / "schema.sql")
+    log.info("kriteria dimuat: %s", repo.load_criteria_dir(settings.criteria_dir))
+    embedder = E5Embedder() if embedding_available() else None
+    if embedder is not None:
+        embedder.encode(["query: pemanasan model"])  # unduh/muat model sekali saat start
+
+    def factory(deadline: float | None) -> LlmClient:
+        return GroqClient(llm.groq_api_key, llm.llm_model, deadline=deadline)
+
+    return AppState(
+        repo, settings.ingest_api_key, factory, embedder,
+        settings.pipeline_timeout, settings.llm_cache_dir,
+    )  # fmt: skip
+
+
+def deps(request: Request) -> AppState:
+    """Dependensi aplikasi yang aktif."""
+    return request.app.state.deps
+
+
+def require_api_key(request: Request, x_api_key: Annotated[str | None, Header()] = None) -> None:
+    """Tolak permintaan tanpa header X-API-Key yang benar."""
+    expected = deps(request).api_key
+    if not x_api_key or not secrets.compare_digest(x_api_key.encode(), expected.encode()):
+        raise HTTPException(401, "API key tidak valid")
+
+
+def health(request: Request) -> dict:
+    """Status layanan dan database."""
+    state = deps(request)
+    database = state.repo.ping()
+    return {"status": "ok" if database else "degraded", "database": database,
+            "embedding": state.embedder is not None}  # fmt: skip
+
+
+def ingest(
+    request: Request,
+    file: Annotated[UploadFile, File()],
+    lowongan_id: Annotated[str, Form()],
+    sumber: Annotated[str, Form()],
+) -> JSONResponse:
+    """Terima satu CV, jalankan seluruh pipeline, simpan, dan kembalikan hasilnya."""
+    state = deps(request)
+    if sumber not in SOURCES:
+        raise HTTPException(422, f"sumber harus salah satu dari {SOURCES}")
+    data = file.file.read(MAX_FILE_BYTES + 1)
+    if not data or len(data) > MAX_FILE_BYTES:
+        raise HTTPException(422, "file kosong atau lebih dari 10 MB")
+    criteria = state.repo.get_criteria(lowongan_id)
+    if criteria is None:
+        raise HTTPException(404, f"lowongan '{lowongan_id}' tidak dikenal")
+    digest = hashlib.sha256(data).hexdigest()
+    kandidat_id = _claim_candidate(state.repo, lowongan_id, sumber, digest)
+    deadline = time.monotonic() + state.pipeline_timeout
+    ctx = PipelineContext(
+        criteria, lambda: state.client_factory(deadline), state.embedder, state.cache_dir,
+        Path(file.filename or "cv").stem, deadline=deadline,
+    )  # fmt: skip
+    return _run_and_save(state, kandidat_id, data, file.filename or "", ctx)
+
+
+def _claim_candidate(repo: Repository, lowongan_id: str, sumber: str, digest: str) -> int:
+    """Buat kandidat; tolak duplikat (409). Kandidat yang dulu gagal boleh diproses ulang."""
+    existing = repo.find_candidate(lowongan_id, digest)
+    if existing is not None:
+        kandidat_id, status = existing
+        if status != "gagal":
+            raise HTTPException(
+                409, {"pesan": "CV ini sudah pernah dikirim", "kandidat_id": kandidat_id,
+                      "status": status},
+            )  # fmt: skip
+        repo.restart_candidate(kandidat_id, sumber)
+        return kandidat_id
+    try:
+        return repo.create_candidate(lowongan_id, sumber, digest)
+    except Exception as exc:  # balapan dua kiriman bersamaan: UNIQUE di database
+        if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
+            raise HTTPException(409, {"pesan": "CV ini sudah pernah dikirim"}) from exc
+        raise
+
+
+def _run_and_save(
+    state: AppState, kandidat_id: int, data: bytes, filename: str, ctx: PipelineContext
+) -> JSONResponse:
+    rec = StepRecorder(ctx.deadline)
+    try:
+        result = run_pipeline(data, ctx, rec)
+    except Exception as exc:
+        state.repo.save_failure(kandidat_id, f"{type(exc).__name__}: {exc}", rec.steps)
+        raise _http_error(exc, kandidat_id) from exc
+    state.repo.save_success(kandidat_id, filename, result)
+    state.repo.save_steps(kandidat_id, rec.steps)
+    score = result.score
+    return JSONResponse({
+        "kandidat_id": kandidat_id, "kategori": score.category, "skor": score.total,
+        "tanda": score.flags,
+    })  # fmt: skip
+
+
+def _http_error(exc: Exception, kandidat_id: int) -> HTTPException:
+    """Petakan kegagalan pipeline ke status HTTP."""
+    detail = {"pesan": str(exc), "kandidat_id": kandidat_id}
+    if isinstance(exc, QuotaExceededError):
+        headers = {"Retry-After": str(int(exc.retry_after))} if exc.retry_after else None
+        return HTTPException(429, detail, headers=headers)
+    if isinstance(exc, DeadlineExceededError):
+        return HTTPException(504, detail)
+    if isinstance(exc, NeedsOcrError | InvalidPdfError):
+        return HTTPException(422, detail)
+    log.exception("pipeline gagal untuk kandidat %s", kandidat_id)
+    return HTTPException(500, {"pesan": "kesalahan internal", "kandidat_id": kandidat_id})
+
+
+app = create_app()

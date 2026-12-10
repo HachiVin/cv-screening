@@ -314,6 +314,16 @@ def read_pdf(path: str | Path) -> PdfText:
         return read_document(doc)
 
 
+def read_pdf_bytes(data: bytes) -> PdfText:
+    """Baca PDF dari isi file (mis. unggahan API). ValueError bila bukan PDF yang valid."""
+    try:
+        doc = pymupdf.open(stream=data, filetype="pdf")
+    except (pymupdf.FileDataError, RuntimeError) as exc:
+        raise ValueError(f"file bukan PDF yang bisa dibaca: {exc}") from exc
+    with doc:
+        return read_document(doc)
+
+
 def _main() -> None:
     """CLI: python -m screening.pdf_reader CV.pdf ... --out folder"""
     parser = argparse.ArgumentParser(description="Ekstrak teks PDF dengan urutan baca.")

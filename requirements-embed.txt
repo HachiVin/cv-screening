@@ -1,0 +1,3 @@
+# Hanya untuk image Docker (PyTorch diblokir Smart App Control di host).
+# torch versi CPU dipasang terpisah di Dockerfile dari index PyTorch CPU.
+sentence-transformers==6.3.0

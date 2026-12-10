@@ -1,0 +1,65 @@
+# Port host dipilih supaya tidak bentrok dengan project tier-one-agent
+# (Postgres 5432, n8n 5678, app 8100) dan layanan lain di 8000.
+name: cv-screening
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: cv_screening
+      POSTGRES_USER: cv
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?isi POSTGRES_PASSWORD di .env}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./sql/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cv -d cv_screening"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://cv:${POSTGRES_PASSWORD}@postgres:5432/cv_screening
+      # Kosong = selalu memanggil Groq. Isi data/samples (relatif; path /app/... diubah
+      # Git Bash di Windows) hanya untuk uji lokal
+      # yang memakai cache LLM di folder data/samples.
+      LLM_CACHE_DIR: ${LLM_CACHE_DIR:-}
+      HF_HUB_ETAG_TIMEOUT: "10"
+      HF_HUB_DOWNLOAD_TIMEOUT: "60"
+    ports:
+      - "127.0.0.1:8200:8000"
+    volumes:
+      - hf_cache:/models/hf
+      - ./data/samples:/app/data/samples
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 180s
+
+  n8n:
+    image: n8nio/n8n:latest
+    environment:
+      GENERIC_TIMEZONE: Asia/Jakarta
+      TZ: Asia/Jakarta
+      N8N_SECURE_COOKIE: "false"
+    ports:
+      - "127.0.0.1:5679:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+    depends_on:
+      - app
+
+volumes:
+  pgdata:
+  hf_cache:
+  n8n_data:
