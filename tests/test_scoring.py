@@ -186,3 +186,52 @@ def test_score_candidate_components_and_flags() -> None:
 def test_overqualified_flag() -> None:
     result = score_candidate(candidate(), ["relevan", "relevan"], {}, CRITERIA, TODAY)
     assert any("overqualified" in f for f in result.flags)  # 67 bulan relevan
+
+
+# ---------------------------------------------------------------- gerbang di ambang batas
+
+
+def rudi_like(drafter_months: tuple[str, str] = ("2021-11", "present")) -> CvExtraction:
+    """Kasus Rudi: drafter 'tidak' panjang + 7 bulan relevan -> gerbang Gugur."""
+    return candidate(
+        experiences=[
+            {
+                "jabatan": "Drafter Testing", "perusahaan": "PT Struktur", "jenis": "penuh_waktu",
+                "mulai": drafter_months[0], "selesai": drafter_months[1], "deskripsi": "Gambar.",
+                "kutipan": "Drafter Testing",
+            },
+            {
+                "jabatan": "Junior Architect", "perusahaan": None, "jenis": "freelance",
+                "mulai": "2021-03", "selesai": "2021-09", "deskripsi": "Renovasi rumah.",
+                "kutipan": "Junior Architect",
+            },
+        ],
+        klaim_lama_pengalaman=None,
+    )  # fmt: skip
+
+
+def borderline(flags: list[str]) -> list[str]:
+    return [f for f in flags if f.startswith("gerbang di ambang batas")]
+
+
+def test_borderline_flag_for_rudi_case_keeps_category() -> None:
+    result = score_candidate(rudi_like(), ["tidak", "relevan"], {}, CRITERIA, TODAY)
+    assert result.gates["pengalaman"].status == FAIL
+    assert result.category == REJECT
+    [flag] = borderline(result.flags)
+    assert "#0 Drafter Testing" in flag and "Perlu ditinjau" in flag
+
+
+def test_no_borderline_flag_when_relabel_is_not_enough() -> None:
+    # drafter hanya 6 bulan: 6 + 7 = 13 < 24, tetap Gugur
+    result = score_candidate(
+        rudi_like(("2023-01", "2023-06")), ["tidak", "relevan"], {}, CRITERIA, TODAY
+    )
+    assert result.gates["pengalaman"].status == FAIL
+    assert borderline(result.flags) == []
+
+
+def test_no_borderline_flag_when_gate_not_failed() -> None:
+    result = score_candidate(rudi_like(), ["sebagian", "relevan"], {}, CRITERIA, TODAY)
+    assert result.gates["pengalaman"].status == REVIEW
+    assert borderline(result.flags) == []

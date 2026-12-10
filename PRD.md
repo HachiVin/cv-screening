@@ -111,6 +111,9 @@ Ambang 70/50 adalah usulan awal; dievaluasi terhadap ranking referensi.
 - Kemungkinan overqualified: pengalaman `relevan` > 60 bulan untuk posisi junior.
 - Klaim lama pengalaman tidak sesuai riwayat kerja: selisih > 24 bulan.
 - Ketersediaan bergabung segera: selalu dikonfirmasi.
+- Gerbang di ambang batas: gerbang pengalaman `Gugur`, tetapi akan menjadi
+  `Perlu ditinjau` seandainya SATU pekerjaan berlabel `tidak` dinilai `sebagian`.
+  Dihitung oleh kode tanpa panggilan LLM; kategori tidak berubah.
 
 ## 6. Aturan perhitungan
 
@@ -124,8 +127,9 @@ Ambang 70/50 adalah usulan awal; dievaluasi terhadap ranking referensi.
   pembangunan atau supervisi), `sebagian` (drafting, visualisasi, atau desain
   tanpa keterlibatan pembangunan), `tidak` (di luar keduanya), dengan kutipan.
 - Pemeriksaan silang: kemiripan embedding deskripsi kerja dengan tanggung jawab
-  lowongan. Label `relevan` dengan kemiripan di bawah ambang → tanda "label
-  relevansi perlu dicek". Ambang ditetapkan setelah melihat sebaran 5 CV.
+  lowongan. Sudah diuji pada 5 CV: nilainya menumpuk di 0,80–0,87 dan tidak
+  membedakan label, sehingga hanya ditampilkan sebagai informasi dan tidak
+  dipakai untuk keputusan (tidak ada tanda, tidak memengaruhi skor).
 
 ## 7. Data pribadi dan etika
 

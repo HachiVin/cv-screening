@@ -8,8 +8,9 @@ Kemiripan dilaporkan dua cara:
 - `maks`: kosinus tertinggi antara pekerjaan dan salah satu tanggung jawab;
 - `gabungan`: kosinus pekerjaan terhadap gabungan semua tanggung jawab.
 
-Modul ini hanya menghitung angka. Ambang untuk tanda "label relevansi perlu dicek"
-BELUM diterapkan (menunggu persetujuan pengguna).
+Modul ini hanya menghitung angka. Sesuai PRD 6.2, nilainya hanya informasi di
+dashboard: tidak ada tanda dan tidak memengaruhi skor (diuji pada 5 CV: nilai
+menumpuk di 0,80-0,87 dan tidak membedakan label).
 
 PyTorch hanya dipakai di container Docker (Smart App Control di host memblokirnya),
 jadi impornya ditunda sampai model benar-benar dimuat.

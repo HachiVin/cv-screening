@@ -9,7 +9,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import date
 from pathlib import Path
 
@@ -252,10 +252,37 @@ def score_candidate(
     category = categorize(gates, total, criteria)
     reasons = build_reasons(gates, components, tools, criteria)
     flags = build_flags(extraction, months, criteria, today) + months.notes
+    flags.extend(borderline_gate_flags(jobs, gates["pengalaman"], criteria, today))
     return ScoreResult(
         months, effective, gates, components, total, category, reasons, flags, tools, fit,
         competencies,
     )  # fmt: skip
+
+
+BORDERLINE_FLAG = "gerbang di ambang batas"
+
+
+def borderline_gate_flags(
+    jobs: list[LabeledJob], gate: Gate, criteria: Criteria, today: date
+) -> list[str]:
+    """Tanda PRD 5.4: gerbang pengalaman Gugur, tetapi menjadi Perlu ditinjau seandainya
+    SATU pekerjaan berlabel "tidak" dinilai "sebagian". Kategori tidak diubah."""
+    if gate.status != FAIL:
+        return []
+    flags: list[str] = []
+    for i, job in enumerate(jobs):
+        if job.label != "tidak":
+            continue
+        changed = [replace(j, label="sebagian") if k == i else j for k, j in enumerate(jobs)]
+        months = count_months(changed, today)
+        if experience_gate(months, criteria).status == REVIEW:
+            total = months.relevan + months.sebagian
+            flags.append(
+                f"{BORDERLINE_FLAG}: gerbang pengalaman menjadi {REVIEW} bila pekerjaan "
+                f"{job.name} dinilai sebagian (relevan + sebagian {total} bulan); "
+                "periksa label pekerjaan ini"
+            )
+    return flags
 
 
 def build_reasons(
