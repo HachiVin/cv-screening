@@ -285,6 +285,9 @@ def strengths(f: Facts) -> list[str]:
     return lines[:3]
 
 
+STRONG_SCORE = 70  # tampilan saja: skor setinggi ambang Shortlist, kategori tidak berubah
+
+
 def actions(f: Facts, cards: list[dict]) -> list[str]:
     """Maks. 3 baris saran tindakan sesuai kategori dan hal terpenting."""
     kind, kinds = f.skor["kategori"], [c["jenis"] for c in cards]
@@ -293,6 +296,12 @@ def actions(f: Facts, cards: list[dict]) -> list[str]:
     if borderline:
         flags = [x for x in f.skor["tanda"] if concern_kind(x) == "ambang"]
         label_check = f"Cek ulang label pekerjaan {f.titles(f.jobs_of(flags))}."
+    if kind == CAT_REVIEW and f.skor["total"] >= STRONG_SCORE:
+        topic = cards[0]["judul"].lower() if cards else "syarat yang perlu ditinjau"
+        return [f"Kandidat kuat. Jadwalkan telepon singkat (15 menit) untuk konfirmasi "
+                f"{topic}."]  # fmt: skip
+    if kind == REJECT and not cards:
+        return ["Tidak perlu tindakan lanjutan."]
     if kind == SHORTLIST:
         lines = ["Jadwalkan wawancara."]
         if cards:
@@ -308,8 +317,45 @@ def actions(f: Facts, cards: list[dict]) -> list[str]:
                  "Bila masih ragu, jadwalkan wawancara untuk konfirmasi."]  # fmt: skip
     else:
         lines = [f"{label_check[:-1]}: bisa mengubah syarat pengalaman."] if label_check else []
-        lines.append("Bila hasil sudah sesuai, setujui kategori sistem.")
+        lines.append("Bila hasil sudah sesuai, pilih Tidak dilanjutkan.")
     return lines[:3]
+
+
+EDUCATION_RANK = {"S3": 8, "S2": 7, "S1": 6, "D4": 6, "D3": 5, "D2": 4, "D1": 3,
+                  "SMK": 2, "SMA": 2, "SMU": 2}  # fmt: skip
+EDUCATION_NOTE = {"masih_kuliah": "masih kuliah", "perkiraan_lulus": "perkiraan lulus"}
+
+
+def _job_order(job: JobRef) -> tuple[str, str]:
+    """Kunci urutan posisi terakhir: yang masih berjalan dulu, lalu tanggal terbaru."""
+    end = "9999" if (job.selesai or "").lower() in ("present", "sekarang") else job.selesai
+    return end or "", job.mulai or ""
+
+
+def highest_education(education: list[dict]) -> str:
+    """'S1 Arsitektur (masih kuliah)': jenjang tertinggi yang tertulis."""
+    ranked = sorted(education, key=lambda e: EDUCATION_RANK.get(
+        (e.get("jenjang") or "").upper(), 0), reverse=True)  # fmt: skip
+    if not ranked:
+        return ""
+    top = ranked[0]
+    text = " ".join(x for x in (top.get("jenjang"), top.get("jurusan")) if x)
+    note = EDUCATION_NOTE.get(top.get("status") or "")
+    return f"{text} ({note})" if note and text else text
+
+
+def profile_line(detail: dict, f: Facts) -> str:
+    """Satu baris profil: total pengalaman (tahun), posisi terakhir, pendidikan tertinggi."""
+    parts = [f"Pengalaman {fmt_score(f.skor['bulan']['total'] / 12)} tahun"]
+    dated = [j for j in f.jobs if j.mulai]
+    if dated:
+        last = max(dated, key=_job_order)
+        parts.append(f"Posisi terakhir: {title_case(last.jabatan or '-')} "
+                     f"({period_text(last.mulai, last.selesai)})")  # fmt: skip
+    education = highest_education((detail["ekstraksi"].get("data") or {}).get("education") or [])
+    if education:
+        parts.append(f"Pendidikan: {education}")
+    return " · ".join(parts)
 
 
 def quick_summary(f: Facts, cards: list[dict]) -> dict:
@@ -326,6 +372,7 @@ def detail_extras(detail: dict) -> dict:
     return {
         "ringkasan": quick_summary(f, cards),
         "alasan_hr": category_reason(f),
+        "profil": profile_line(detail, f),
         "konfirmasi": cards,
         "rutin": routine_line(f.skor["tanda"]),
         "syarat": gate_rows(f),

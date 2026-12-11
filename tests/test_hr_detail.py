@@ -30,7 +30,7 @@ def make_detail(category: str, gates: dict, flags: list[str], total: float = 80.
                                      {"id": "pemodelan_visualisasi", "nilai": 2},
                                      {"id": "supplier_material", "nilai": 0}]},
         "skor": {"total": total, "kategori": category, "gerbang": gates, "tanda": flags + ROUTINE,
-                 "bulan": {"relevan": 14, "sebagian": 93},
+                 "bulan": {"relevan": 14, "sebagian": 93, "total": 107},
                  "komponen": {"pengalaman": 100, "kompetensi": 60, "tools": 50, "pendidikan": 100},
                  "bukti_tools": {"AutoCAD": "pengalaman", "SketchUp": "skill", "Revit": "tidak"}},
     }  # fmt: skip
@@ -88,7 +88,10 @@ def test_quick_summary_from_template_max_three_lines() -> None:
     ]  # fmt: skip
     assert summary["konfirmasi"] == ["Pengalaman konstruksi belum tertulis",
                                      "Relevansi hanya dari nama jabatan"]  # fmt: skip
-    assert summary["tindakan"][0] == "Tinjau pengalaman konstruksi sebelum memutuskan."
+    assert summary["tindakan"] == [  # skor 80 >= 70 tetapi Perlu ditinjau
+        "Kandidat kuat. Jadwalkan telepon singkat (15 menit) untuk konfirmasi pengalaman "
+        "konstruksi belum tertulis."
+    ]
     assert all(len(lines) <= 3 for lines in summary.values())
 
 
@@ -137,3 +140,33 @@ def test_questions_do_not_repeat_explanation_and_use_hr_format() -> None:
     assert "Architectural Drafter (Jan 2020 – Jan 2021)" in project["teks"]
     assert "2018 dan 2019" in project["teks"] and "ARCHITECTURAL" not in project["pertanyaan"]
     assert "s.d." not in project["teks"] + project["pertanyaan"]
+
+
+def test_firmer_actions_by_score_and_category() -> None:
+    gates = {"jurusan": MAJOR_OK, "pengalaman": EXP_REVIEW}
+    weaker = hr_detail.detail_extras(make_detail("Perlu ditinjau", gates, REVIEW_FLAGS, 64.0))
+    assert weaker["ringkasan"]["tindakan"][0] == "Tinjau pengalaman konstruksi sebelum memutuskan."
+    edge = hr_detail.detail_extras(make_detail("Perlu ditinjau", gates, REVIEW_FLAGS, 70.0))
+    assert edge["ringkasan"]["tindakan"][0].startswith("Kandidat kuat.")
+    exp_fail = {"status": "Gugur", "alasan": "relevan 3 + sebagian 0 bulan, di bawah ambang"}
+    plain = hr_detail.detail_extras(
+        make_detail("Tidak lolos", {"jurusan": MAJOR_OK, "pengalaman": exp_fail}, [], 30.0)
+    )
+    assert plain["ringkasan"]["tindakan"] == ["Tidak perlu tindakan lanjutan."]
+
+
+def test_profile_line_total_years_last_position_highest_education() -> None:
+    detail = make_detail("Perlu ditinjau", {"jurusan": MAJOR_OK, "pengalaman": EXP_REVIEW},
+                         REVIEW_FLAGS)  # fmt: skip
+    detail["ekstraksi"]["data"]["experiences"][1].update(mulai="2021-03", selesai="present")
+    detail["ekstraksi"]["data"]["education"] = [
+        {"jenjang": "SMK", "jurusan": "Gambar Bangunan", "status": "lulus"},
+        {"jenjang": "S1", "jurusan": "Arsitektur", "status": "masih_kuliah"},
+    ]
+    assert hr_detail.detail_extras(detail)["profil"] == (
+        "Pengalaman 8,9 tahun · Posisi terakhir: Architectural Drafter (Mar 2021 – sekarang)"
+        " · Pendidikan: S1 Arsitektur (masih kuliah)"
+    )
+    detail["ekstraksi"]["data"]["education"] = []
+    detail["skor"]["bulan"]["total"] = 24
+    assert hr_detail.detail_extras(detail)["profil"].startswith("Pengalaman 2,0 tahun · Posisi")

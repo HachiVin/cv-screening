@@ -26,6 +26,7 @@
   <div class="who">
     <h1>{{ nama }}</h1>
     <p class="muted">ID kandidat {{ kandidat.id }} · {{ kandidat.sumber }} · masuk {{ to_wib(kandidat.diterima_pada) }} WIB</p>
+    {% if profil %}<p class="profile">{{ profil }}</p>{% endif %}
   </div>
   <div class="score-block">
     <span class="label">Skor</span>
