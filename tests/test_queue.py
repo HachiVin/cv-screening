@@ -111,5 +111,6 @@ def test_dashboard_shows_queue_table(tmp_path: Path) -> None:
         repo.claim_job("worker-1")  # kandidat 1 sedang diproses, kandidat 2 antre
         html = client.get("/").text
     assert "Dalam antrean / sedang diproses" in html
-    assert "sedang diproses" in html and "worker-1" in html and 'status-neutral">antre<' in html
+    assert 'status-neutral">Sedang diproses<' in html and 'status-neutral">Menunggu<' in html
+    assert "worker-1" not in html  # detail operasional tidak tampil untuk HR
     assert "Rina" not in html.split("Dalam antrean")[1]  # tabel antrean tanpa nama/berkas

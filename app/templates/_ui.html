@@ -1,9 +1,9 @@
 {# Komponen yang dipakai ulang. Warna hanya untuk tiga kategori (dan status gerbang
    yang artinya sama); selain itu label netral. #}
 {% macro status(text) -%}
-{%- set kind = {'Shortlist': 'shortlist', 'Lolos': 'shortlist',
+{%- set kind = {'Shortlist': 'shortlist', 'Lolos': 'shortlist', 'Terpenuhi': 'shortlist',
                 'Perlu ditinjau': 'review',
-                'Tidak lolos': 'reject', 'Gugur': 'reject'}.get(text, 'neutral') -%}
+                'Tidak lolos': 'reject', 'Gugur': 'reject', 'Tidak terpenuhi': 'reject'}.get(text, 'neutral') -%}
 <span class="status status-{{ kind }}">{{ text or '-' }}</span>
 {%- endmacro %}
 

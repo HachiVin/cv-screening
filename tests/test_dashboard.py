@@ -394,7 +394,7 @@ def test_education_rows_without_institution() -> None:
     ]}})  # fmt: skip
     assert rows == [
         {"jenjang": "S1", "jurusan": "Arsitektur", "tahun": "2018 – 2022", "status": "Lulus"},
-        {"jenjang": "-", "jurusan": "-", "tahun": "-", "status": "Tidak diketahui"},
+        {"jenjang": "-", "jurusan": "-", "tahun": "-", "status": ""},  # disembunyikan
     ]
 
 

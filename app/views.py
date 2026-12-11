@@ -24,8 +24,8 @@ WIB = timezone(timedelta(hours=7), "WIB")
 CATEGORIES = (SHORTLIST, CAT_REVIEW, REJECT)
 DECISION_LABELS = {"setuju": "Setujui", "tolak": "Tolak", "ubah_kategori": "Ubah kategori"}
 COMPONENT_NAMES = {
-    "pengalaman": "Pengalaman relevan", "kompetensi": "Kompetensi",
-    "tools": "Tools", "pendidikan": "Kesesuaian pendidikan",
+    "pengalaman": "Pengalaman", "kompetensi": "Kompetensi",
+    "tools": "Tools", "pendidikan": "Pendidikan",
 }  # fmt: skip
 
 # Jenis tanda untuk filter. Urutan penting: yang pertama cocok dipakai.
@@ -186,7 +186,7 @@ def detail_view(detail: dict) -> dict:
 
 _EDU_STATUS = {
     "lulus": "Lulus", "masih_kuliah": "Masih kuliah",
-    "perkiraan_lulus": "Perkiraan lulus", "tidak_diketahui": "Tidak diketahui",
+    "perkiraan_lulus": "Perkiraan lulus", "tidak_diketahui": "",
 }  # fmt: skip
 
 
@@ -250,6 +250,7 @@ def job_rows(ekstraksi: dict, penilaian: dict, processed_on: date | str) -> list
             "index": i, "jabatan": exp.get("jabatan") or "-", "perusahaan": exp.get("perusahaan"),
             "jenis": exp.get("jenis"),
             "periode": f"{exp['mulai'] or '?'} s.d. {exp['selesai'] or '?'}",
+            "mulai": exp["mulai"], "selesai": exp["selesai"],
             "bulan": count_months([job], today).total,
             "label": label.get("label"), "alasan": label.get("alasan"),
             "kutipan": label.get("kutipan"),

@@ -28,10 +28,10 @@
       </select>
     </div>
     <div class="field">
-      <label for="tanda">Tanda</label>
+      <label for="tanda">Perlu dikonfirmasi</label>
       <select id="tanda" name="tanda">
         <option value="">Semua</option>
-        {% for key, label in flag_labels.items() if key != 'rutin' %}<option value="{{ key }}" {{ 'selected' if key == tanda }}>{{ label }}</option>{% endfor %}
+        {% for key in flag_labels if key != 'rutin' %}<option value="{{ key }}" {{ 'selected' if key == tanda }}>{{ label_konfirmasi[key] }}</option>{% endfor %}
       </select>
     </div>
     <div class="field">
@@ -59,7 +59,7 @@
     <thead><tr>
       <th class="num" scope="col">No.</th><th scope="col">Nama</th><th scope="col">Sumber</th>
       <th scope="col">Masuk (WIB)</th><th class="num" scope="col">Skor</th>
-      <th scope="col">Kategori sistem</th><th class="num" scope="col">Tanda*</th>
+      <th scope="col">Kategori sistem</th><th class="num" scope="col">Perlu dikonfirmasi*</th>
       <th scope="col">Keputusan HR</th>
     </tr></thead>
     <tbody>
@@ -69,7 +69,7 @@
         <td><a href="/kandidat/{{ k.id }}">{{ k.nama_tampil }}</a></td>
         <td>{{ k.sumber }}</td>
         <td class="nowrap">{{ k.masuk }}</td>
-        <td class="num total">{{ '%.1f' | format(k.total) }}</td>
+        <td class="num total">{{ k.total | skor }}</td>
         <td>{{ status(k.kategori) }}</td>
         <td class="num">{{ k.jumlah_tanda }}</td>
         <td>{% if k.kategori_akhir %}{{ status(k.kategori_akhir) }} <span class="small muted">{{ k.keputusan_teks.split(':')[0] }}</span>{% else %}<span class="muted">Belum ditinjau</span>{% endif %}</td>
@@ -82,7 +82,7 @@
   {% elif ringkasan.total %}
   {{ empty('Tidak ada kandidat yang cocok dengan filter.', 'Ubah filter atau pilih Reset.') }}
   {% else %}
-  {{ empty('Belum ada kandidat yang selesai diproses.', 'CV masuk lewat form n8n, folder inbox, atau /ingest.') }}
+  {{ empty('Belum ada kandidat yang selesai diproses.', 'CV masuk lewat form lamaran atau folder CV.') }}
   {% endif %}
 </section>
 
@@ -94,23 +94,19 @@
   <div class="table-wrap">
   <table class="table">
     <thead><tr><th class="num" scope="col">ID</th><th scope="col">Sumber</th><th scope="col">Masuk (WIB)</th><th scope="col">Status</th>
-      <th class="num" scope="col">Percobaan</th><th scope="col">Diproses mulai (WIB)</th>
-      <th scope="col">Worker</th><th scope="col">Keterangan</th></tr></thead>
+      <th scope="col">Diproses mulai (WIB)</th></tr></thead>
     <tbody>
     {% for k in antrean %}
       <tr>
         <td class="num">{{ k.id }}</td><td>{{ k.sumber }}</td><td class="nowrap">{{ k.masuk }}</td>
-        <td>{{ status(k.status) }}</td>
-        <td class="num">{{ k.percobaan if k.percobaan is not none else '-' }}</td>
+        <td>{{ status(status_antrean.get(k.status, k.status)) }}</td>
         <td class="nowrap">{{ k.tersedia if k.status == 'antre' and k.tersedia else '-' }}</td>
-        <td>{{ k.worker or '-' }}</td>
-        <td class="small">{{ k.error or '-' }}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
-  <p class="card-note small muted">Diproses mulai: setelah kuota LLM habis (429), CV menunggu sesuai Retry-After. Muat ulang halaman untuk status terbaru.</p>
+  <p class="card-note small muted">Bila layanan penilaian sedang penuh, CV menunggu sampai jam di kolom "Diproses mulai". Muat ulang halaman untuk status terbaru.</p>
 </section>
 {% endif %}
 
@@ -124,14 +120,14 @@
     {% for k in gagal %}
       <tr class="row-link" data-href="/kandidat/{{ k.id }}">
         <td class="num"><a href="/kandidat/{{ k.id }}">{{ k.id }}</a></td><td>{{ k.sumber }}</td><td class="nowrap">{{ k.masuk }}</td>
-        <td>{{ status(k.status) }}</td>
+        <td>{{ status(status_antrean.get(k.status, k.status)) }}</td>
         <td class="small">{{ k.error or '-' }}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
-  <p class="card-note small muted">Kandidat gagal bisa diproses ulang dengan mengirim file yang sama ke /ingest.</p>
+  <p class="card-note small muted">Kirim ulang CV yang sama lewat form lamaran untuk memproses ulang.</p>
 </section>
 {% endif %}
 {% endblock %}
