@@ -151,3 +151,41 @@ def test_open_redirect_blocked(app, target: str) -> None:
     location = response.headers["location"]
     assert location.startswith("/") and not location.startswith("//") and "evil" not in location
     assert safe_next(target) in ("/", "/%0d%0aSet-Cookie:x")
+
+
+def test_production_state_wires_session_secret_and_notifier(monkeypatch) -> None:
+    """Regresi: field baru di AppState pernah menggeser argumen posisi (notifier masuk ke
+    session_secret) sehingga app gagal start. Field setelah pipeline_timeout kini kw-only."""
+    from types import SimpleNamespace
+
+    import screening.config as config
+    import screening.db as db
+    import screening.embed as embed
+    from app import main
+    from screening.notify import DingTalkConfig, DingTalkNotifier
+
+    class Repo:
+        def __init__(self, url: str) -> None: ...
+        def apply_schema(self, path) -> None: ...
+        def load_criteria_dir(self, path) -> list:
+            return []
+
+    settings = SimpleNamespace(
+        database_url="x", criteria_dir="x", groq_tpm=1000, groq_rpm=10, ingest_api_key="k",
+        pipeline_timeout=60, llm_cache_dir=None, inbox_dir=None, dashboard_user="u",
+        dashboard_password="p", session_secret="rahasia-rekaan", retention_days=None,
+        worker_count=0, max_attempts=5, demo_anonymous=True)  # fmt: skip
+    monkeypatch.setattr(config, "load_app_settings", lambda: settings)
+    monkeypatch.setattr(
+        config, "load_settings", lambda: SimpleNamespace(groq_api_key="g", llm_model="m")
+    )
+    monkeypatch.setattr(config, "load_dingtalk_config", lambda: DingTalkConfig())
+    monkeypatch.setattr(db, "PostgresRepository", Repo)
+    monkeypatch.setattr(embed, "embedding_available", lambda: False)
+    monkeypatch.setattr(main, "backfill_languages", lambda repo: 0)
+    monkeypatch.setattr(main, "default_ocr", lambda: None)
+    state = main._production_state()
+    assert state.session_secret == "rahasia-rekaan" and state.dashboard_user == "u"
+    assert isinstance(state.notifier, DingTalkNotifier) and state.demo is True
+    with pytest.raises(TypeError):
+        AppState(MemoryRepo(), KEY, lambda d: None, None, 60, None)  # posisi ke-6 ditolak

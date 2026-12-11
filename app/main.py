@@ -17,7 +17,7 @@ import secrets
 import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from pathlib import Path
 from typing import Annotated
 
@@ -55,6 +55,8 @@ class AppState:
     client_factory: Callable[[float | None], LlmClient]  # argumen: deadline
     embedder: Embedder | None
     pipeline_timeout: float
+    # Mulai di sini hanya lewat nama: menambah field tidak bisa menggeser argumen posisi.
+    _: KW_ONLY
     cache_dir: Path | None = None
     inbox_dir: Path | None = None  # folder intake untuk /inbox/pindah
     dashboard_user: str = field(default="", repr=False)  # kosong = dashboard 503
@@ -156,10 +158,11 @@ def _production_state() -> AppState:
              else "nonaktif")  # fmt: skip
     return AppState(
         repo, settings.ingest_api_key, factory, embedder, settings.pipeline_timeout,
-        settings.llm_cache_dir, settings.inbox_dir, settings.dashboard_user,
-        settings.dashboard_password, DingTalkNotifier(dingtalk),
-        retention_days=settings.retention_days, ocr=ocr, worker_count=settings.worker_count,
-        max_attempts=settings.max_attempts, demo=settings.demo_anonymous,
+        cache_dir=settings.llm_cache_dir, inbox_dir=settings.inbox_dir,
+        dashboard_user=settings.dashboard_user, dashboard_password=settings.dashboard_password,
+        notifier=DingTalkNotifier(dingtalk), retention_days=settings.retention_days, ocr=ocr,
+        worker_count=settings.worker_count, max_attempts=settings.max_attempts,
+        demo=settings.demo_anonymous,
         session_secret=settings.session_secret,
     )  # fmt: skip
 
