@@ -19,7 +19,9 @@ from screening.tool_evidence import ABSENT, EVIDENCE_LABELS, SKILL, tool_evidenc
 
 PASS, REVIEW, FAIL = "Lolos", "Perlu ditinjau", "Gugur"
 # Versi aturan penilaian; disimpan di skor.versi_penilaian. Naikkan bila cara hitung berubah.
-SCORING_VERSION = "v2.1"  # v2: tools dari bukti pemakaian; v2.1: zona dekat ambang (PRD 5.3)
+# v2: tools dari bukti pemakaian; v2.1: zona dekat ambang (PRD 5.3);
+# v2.2: kutipan yang tidak ditemukan diulang sekali (PRD 5.2)
+SCORING_VERSION = "v2.2"
 SHORTLIST, CAT_REVIEW, REJECT = "Shortlist", "Perlu ditinjau", "Tidak lolos"
 UNFINISHED_STATUS = {"masih_kuliah": "masih kuliah", "perkiraan_lulus": "perkiraan lulus"}
 YEAR_RE = re.compile(r"(?<!\d)(19[5-9]\d|20\d\d)(?!\d)")

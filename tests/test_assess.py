@@ -90,10 +90,73 @@ def test_labels_and_scores(masked) -> None:
 def test_quote_not_found_cancels_competency(masked) -> None:
     comps = json.loads(answer())["kompetensi"]
     comps[0]["kutipan"] = "Led a team of 20 architects"
-    result = assess_cv(masked, EXTRACTION, CRITERIA, FakeClient(answer(kompetensi=comps)))
+    client = FakeClient(answer(kompetensi=comps), '{"kutipan": null}')  # coba ulang: null
+    result = assess_cv(masked, EXTRACTION, CRITERIA, client)
     first = result.competencies[0]
     assert (first.nilai_llm, first.nilai, first.dibatalkan) == (2, 0, True)
+    assert first.kutipan_ulang == "gagal"
     assert any("tidak ditemukan" in f and "gambar_teknis" in f for f in result.flags)
+
+
+# ---------------------------------------------------------------- coba ulang kutipan (v2.2)
+
+
+def test_retry_accepts_exact_quote_and_sends_only_failed_item(masked) -> None:
+    comps = json.loads(answer())["kompetensi"]
+    comps[0]["kutipan"] = "created shop drawing"  # bentuk kata diubah: tidak ditemukan
+    client = FakeClient(answer(kompetensi=comps), '{"kutipan": "creating shop drawings"}')
+    result = assess_cv(masked, EXTRACTION, CRITERIA, client)
+    first = result.competencies[0]
+    assert (first.nilai, first.dibatalkan, first.kutipan_ulang) == (2, False, "berhasil")
+    assert first.kutipan == "creating shop drawings"
+    assert result.answer.kompetensi[0].kutipan == "created shop drawing"  # jawaban asli tetap
+    assert len(client.received) == 2  # satu penilaian + satu coba ulang
+    retry_prompt = client.received[1][1]["content"]
+    assert "created shop drawing" in retry_prompt and "gambar" in retry_prompt.lower()
+    assert "rina" not in json.dumps(client.received[1]).lower()  # tetap tersamar
+    assert [r.ditemukan for r in result.retries] == [True] and result.retry_tokens == 20
+
+
+def test_retry_has_no_fuzzy_matching(masked) -> None:
+    comps = json.loads(answer())["kompetensi"]
+    comps[0]["kutipan"] = "created shop drawing"
+    client = FakeClient(answer(kompetensi=comps), '{"kutipan": "created shop drawings"}')
+    first = assess_cv(masked, EXTRACTION, CRITERIA, client).competencies[0]
+    assert (first.nilai, first.dibatalkan, first.kutipan_ulang) == (0, True, "gagal")
+
+
+def test_retry_quota_error_keeps_zero_and_is_not_fatal(masked) -> None:
+    from screening.extract import QuotaExceededError
+
+    class QuotaOnRetry(FakeClient):
+        def complete(self, messages):
+            if self.received:
+                raise QuotaExceededError("kuota habis", retry_after=5)
+            return super().complete(messages)
+
+    comps = json.loads(answer())["kompetensi"]
+    comps[0]["kutipan"] = "created shop drawing"
+    result = assess_cv(masked, EXTRACTION, CRITERIA, QuotaOnRetry(answer(kompetensi=comps)))
+    assert result.competencies[0].nilai == 0
+    assert result.retries[0].error and not result.retries[0].ditemukan
+
+
+def test_retry_result_is_cached_and_reused_without_llm(masked, tmp_path) -> None:
+    from screening.assess import assess_with_cache
+
+    comps = json.loads(answer())["kompetensi"]
+    comps[0]["kutipan"] = "created shop drawing"
+    path = tmp_path / "cv.json"
+    first = assess_with_cache(masked, EXTRACTION, CRITERIA, path, lambda: FakeClient(
+        answer(kompetensi=comps), '{"kutipan": "creating shop drawings"}'))  # fmt: skip
+    assert first.competencies[0].nilai == 2
+
+    def no_llm():
+        raise AssertionError("LLM tidak boleh dipanggil")
+
+    again = assess_with_cache(masked, EXTRACTION, CRITERIA, path, no_llm)
+    assert again.from_cache and again.competencies[0].nilai == 2
+    assert again.retries[0].from_cache and again.retry_tokens == 0
 
 
 def test_quote_matched_after_space_and_case_normalization(masked) -> None:
@@ -164,8 +227,9 @@ def test_cached_answer_is_rechecked_with_current_rules(masked, tmp_path) -> None
     comps[0]["kutipan"] = "Led a team of 20 architects"
     path = tmp_path / "a.json"
     first = assess_with_cache(
-        masked, EXTRACTION, CRITERIA, path, lambda: FakeClient(answer(kompetensi=comps))
-    )
+        masked, EXTRACTION, CRITERIA, path,
+        lambda: FakeClient(answer(kompetensi=comps), '{"kutipan": null}'),
+    )  # fmt: skip
     assert first.competencies[0].dibatalkan
     raw = json.loads(path.read_text(encoding="utf-8"))
     raw["answer"]["kompetensi"][0]["kutipan"] = "Creating shop drawings."

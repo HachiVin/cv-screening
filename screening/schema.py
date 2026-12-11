@@ -151,6 +151,12 @@ class Assessment(_Strict):
     kompetensi: list[CompetencyRating]
 
 
+class QuoteAnswer(_Strict):
+    """Jawaban LLM saat kutipan diulang (screening/quote_retry.py)."""
+
+    kutipan: str | None
+
+
 # ---------------------------------------------------------------- kriteria lowongan
 
 

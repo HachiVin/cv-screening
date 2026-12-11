@@ -27,6 +27,7 @@ from screening.extract import (
 from screening.language import UNKNOWN, detect_language
 from screening.pdf_reader import PdfText, read_pdf_bytes
 from screening.pii import NAME_NOT_FOUND_FLAG, MaskResult, mask_pii
+from screening.quote_retry import QuoteRetry
 from screening.schema import Criteria
 from screening.scoring import ScoreResult, score_candidate
 
@@ -120,6 +121,30 @@ class StepRecorder:
             step.catatan = f"{len(calls)} panggilan" + (" (dari cache)" if from_cache else "")
 
 
+def record_quote_retries(rec: StepRecorder, retries: list[QuoteRetry]) -> None:
+    """Langkah "kutipan_ulang" di jejak: ok = semua berhasil, gagal = ada yang tetap tidak
+    ditemukan, cache = semua dari cache. Tidak ada langkah bila tidak ada kutipan gagal."""
+    if not retries:
+        return
+    calls = [c for r in retries if not r.from_cache for c in r.calls]
+    if all(r.from_cache for r in retries):
+        status = "cache"
+    else:
+        status = "ok" if all(r.ditemukan for r in retries) else "gagal"
+    notes = [
+        f"{r.jenis} {r.item}: {'berhasil' if r.ditemukan else 'gagal'}"
+        + (" (cache)" if r.from_cache else "") + (f" ({r.error[:80]})" if r.error else "")
+        for r in retries
+    ]  # fmt: skip
+    rec.steps.append(StepLog(
+        "kutipan_ulang", status, round(sum(c.seconds for c in calls), 2),
+        model=calls[-1].model if calls else None,
+        prompt_tokens=sum(c.prompt_tokens for c in calls) if calls else None,
+        completion_tokens=sum(c.completion_tokens for c in calls) if calls else None,
+        jeda_429_detik=sum(c.rate_limit_wait for c in calls), catatan="; ".join(notes)[:500],
+    ))  # fmt: skip
+
+
 def _short(exc: Exception) -> str:
     return f"{type(exc).__name__}: {exc}"[:500]
 
@@ -136,6 +161,7 @@ def run_pipeline(data: bytes, ctx: PipelineContext, rec: StepRecorder) -> Pipeli
     rec.annotate_llm(extraction.calls, extraction.from_cache)
     assessment = rec.run("penilaian", lambda: _assess(masked, extraction, ctx))
     rec.annotate_llm(assessment.calls, assessment.from_cache)
+    record_quote_retries(rec, assessment.retries)
     similarities = _similarities(extraction, ctx, rec)
     score = rec.run("skor", lambda: _score(masked, extraction, assessment, ctx))
     return PipelineResult(

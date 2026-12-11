@@ -112,6 +112,18 @@ penilaian assess-v4, kutipan wajib disalin PERSIS dari CV dalam bahasa aslinya:
 tidak diterjemahkan, tidak diringkas, tidak ada kata yang dihilangkan atau
 ditambah. Prompt ekstraksi tidak berubah (extract-v3).
 
+Coba ulang kutipan (sejak versi penilaian v2.2). Bila kutipan kompetensi (nilai > 0)
+atau kutipan label pekerjaan tidak ditemukan, LLM diminta SEKALI lagi hanya untuk item
+itu (prompt kutipan-ulang-v1): kutipan yang gagal dan bagian CV yang relevan (baris
+yang paling banyak berbagi kata dengan kutipan itu, ±3 baris) dikirim, dan LLM diminta
+menyalin PERSIS. Nilai dan label tidak boleh berubah; yang diulang hanya kutipannya.
+Kutipan baru diperiksa dengan aturan yang sama (normalisasi spasi/huruf, tanda baca
+dan elipsis di ujung), tanpa pencocokan longgar. Ditemukan → diterima; tidak → nilai
+kompetensi 0 seperti sebelumnya. Percobaan ulang dicatat di jejak langkah
+(`kutipan_ulang`: ok/gagal/cache, token) dan disimpan di cache penilaian, sehingga
+tidak diulang untuk item yang sama. Kegagalan LLM saat percobaan ulang (mis. 429)
+tidak menggagalkan CV: nilainya tetap 0 dan percobaan itu tidak di-cache.
+
 Tools (sejak versi penilaian v2) dinilai dari bukti pemakaian, dihitung oleh
 kode dari teks CV yang sudah disamarkan, tanpa LLM. Bagian CV dikenali dari
 judul bagian (mis. Experience, Work Experience, Project, Pengalaman, Riwayat
@@ -249,7 +261,9 @@ Pertanyaan tidak mengubah skor atau kategori.
   atau kutipan. v1 = aturan awal PRD ini. `hasil_v2_tools.json` = v2 hanya
   dengan perubahan tools (jawaban LLM v1 dari cache); `hasil_v2.json` = v2
   dengan prompt penilaian assess-v4; `hasil_v2_1.json` = v2.1 (zona dekat ambang,
-  5.3) dari cache assess-v4 yang sama.
+  5.3) dari cache assess-v4 yang sama; `hasil_v2_2.json` = v2.2 (coba ulang
+  kutipan, 5.2), jawaban penilaian dari cache yang sama, hanya item yang gagal
+  memanggil LLM.
 
 ## 9. Keterbatasan yang diketahui
 

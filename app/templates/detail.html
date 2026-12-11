@@ -107,7 +107,8 @@
         <td class="small">{{ c.alasan }}</td>
         <td class="small">
           {% if c.dibatalkan %}<span class="rejected">Ditolak pemeriksaan: kutipan tidak ada di CV, nilai menjadi 0.</span><br><s class="quote">“{{ c.kutipan }}”</s>
-          {% elif c.kutipan %}“{{ c.kutipan }}”{% else %}<span class="muted">-</span>{% endif %}
+          {% elif c.kutipan %}“{{ c.kutipan }}”{% if c.kutipan_ulang == 'berhasil' %} <span class="small muted">(disalin ulang: kutipan pertama tidak ada di CV)</span>{% endif %}{% else %}<span class="muted">-</span>{% endif %}
+          {% if c.dibatalkan and c.kutipan_ulang == 'gagal' %}<br><span class="small muted">Sudah dicoba ulang sekali, tetap tidak ditemukan.</span>{% endif %}
         </td>
       </tr>
     {% endfor %}

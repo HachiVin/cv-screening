@@ -7,7 +7,7 @@
     "Variasi terukur ±2,5 berasal dari uji kestabilan pada CV asli (satu tingkat kompetensi). Selisih di atas itu ditandai lebih_besar_dari_variasi.",
     "kutipan_diterima.hanya_di_versi_ini = kutipan yang tidak ada persis di teks versi bahasa lain; untuk versi id, ini menandakan kutipan berbahasa Indonesia."
   ],
-  "desain": "python -m screening.language_bias build|run|compare; pipeline langsung ke Groq (tanpa cache) dan tanpa database; prompt extract-v3 dan assess-v4; versi penilaian v2.1.",
+  "desain": "python -m screening.language_bias build|run|retry|compare; pipeline langsung ke Groq (tanpa cache) dan tanpa database; prompt extract-v3 dan assess-v4; versi penilaian v2.2 (retry: coba ulang kutipan gagal pada hasil run v2.1 yang tersimpan, hanya item yang gagal memanggil Groq). Kolom v2_1 = total dan kategori sebelum coba ulang kutipan.",
   "variasi_terukur": 2.5,
   "kandidat": [
     {
@@ -73,6 +73,12 @@
         },
         "total": 64.0,
         "kategori": "Perlu ditinjau",
+        "kutipan_diulang": 0,
+        "kutipan_diselamatkan": 0,
+        "v2_1": {
+          "total": 64.0,
+          "kategori": "Perlu ditinjau"
+        },
         "token": 7117
       },
       "id": {
@@ -135,6 +141,12 @@
         },
         "total": 64.0,
         "kategori": "Perlu ditinjau",
+        "kutipan_diulang": 0,
+        "kutipan_diselamatkan": 0,
+        "v2_1": {
+          "total": 64.0,
+          "kategori": "Perlu ditinjau"
+        },
         "token": 7941
       },
       "perbedaan": {
@@ -185,16 +197,14 @@
           "pemodelan_visualisasi": 2,
           "perencanaan_monitoring_proyek": 2,
           "supplier_material": 0,
-          "building_code_regulasi": 0
+          "building_code_regulasi": 2
         },
-        "kompetensi_dibatalkan": [
-          "building_code_regulasi"
-        ],
+        "kompetensi_dibatalkan": [],
         "kutipan_label_ditolak": 0,
         "kutipan_ekstraksi_gagal": 0,
         "kutipan_diterima": {
-          "jumlah": 6,
-          "hanya_di_versi_ini": 6,
+          "jumlah": 7,
+          "hanya_di_versi_ini": 7,
           "sama_persis_dengan_versi_lain": 0
         },
         "bukti_tools": {
@@ -204,7 +214,7 @@
         },
         "komponen": {
           "pengalaman": 100.0,
-          "kompetensi": 60.0,
+          "kompetensi": 80.0,
           "tools": 50.0,
           "pendidikan": 100.0
         },
@@ -212,9 +222,15 @@
           "jurusan": "Lolos",
           "pengalaman": "Lolos"
         },
-        "total": 80.0,
+        "total": 85.0,
         "kategori": "Shortlist",
-        "token": 8936
+        "kutipan_diulang": 1,
+        "kutipan_diselamatkan": 1,
+        "v2_1": {
+          "total": 80.0,
+          "kategori": "Shortlist"
+        },
+        "token": 9650
       },
       "id": {
         "bulan": {
@@ -280,21 +296,23 @@
         },
         "total": 85.0,
         "kategori": "Shortlist",
+        "kutipan_diulang": 0,
+        "kutipan_diselamatkan": 0,
+        "v2_1": {
+          "total": 85.0,
+          "kategori": "Shortlist"
+        },
         "token": 10547
       },
       "perbedaan": {
         "kolom_berbeda": [
-          "kompetensi",
-          "kompetensi_dibatalkan",
-          "komponen",
-          "total"
+          "kutipan_diulang",
+          "kutipan_diselamatkan"
         ],
-        "selisih_total_id_minus_en": 5.0,
-        "lebih_besar_dari_variasi": true,
+        "selisih_total_id_minus_en": 0.0,
+        "lebih_besar_dari_variasi": false,
         "kategori_berbeda": false,
-        "sumber_selisih": [
-          "building_code_regulasi: en 0, id 2 (kutipan ditolak pemeriksaan kode di versi en)"
-        ]
+        "sumber_selisih": []
       }
     }
   ]

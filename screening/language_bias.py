@@ -2,6 +2,7 @@
 
     python -m screening.language_bias build     # PDF dari teks sumber (tanpa LLM)
     python -m screening.language_bias run       # pipeline langsung ke Groq, TANPA database
+    python -m screening.language_bias retry     # coba ulang kutipan gagal (v2.2), per item
     python -m screening.language_bias compare > evaluasi/uji_bahasa.json
 
 Teks sumber `data/samples/_bias_bahasa/teks.json` (gitignored, tidak di-commit):
@@ -25,7 +26,15 @@ from datetime import date
 from pathlib import Path
 
 from screening.extract import normalize
-from screening.schema import Criteria, load_criteria
+from screening.quote_retry import from_cache, run_retries, to_cache
+from screening.schema import (
+    Assessment,
+    CompetencyRating,
+    Criteria,
+    CvExtraction,
+    JobRelevance,
+    load_criteria,
+)
 
 DIR = Path("data/samples/_bias_bahasa")
 LANGS = ("en", "id")
@@ -106,10 +115,74 @@ def run_one(pdf: Path, criteria: Criteria, factory, today: date) -> dict:
         "kompetensi": [asdict(c) for c in result.assessment.competencies],
         "tanda_penilaian": result.assessment.flags,
         "skor": asdict(result.score),
-        "token": result.extraction.total_tokens + result.assessment.total_tokens,
+        "token": result.extraction.total_tokens
+        + result.assessment.total_tokens
+        + result.assessment.retry_tokens,
+        "kutipan_ulang": to_cache(result.assessment.retries),
         "langkah": [asdict(s) for s in rec.steps],
         "tanggal": today.isoformat(),
     }
+
+
+def stored_answer(run: dict) -> Assessment:
+    """Jawaban LLM asli dari hasil tersimpan (sebelum kutipan pengganti)."""
+    if run.get("jawaban_awal"):
+        return Assessment.model_validate(run["jawaban_awal"])
+    return Assessment(
+        pekerjaan=[JobRelevance.model_validate(x) for x in run["label"]],
+        kompetensi=[CompetencyRating(id=c["id"], nilai=c["nilai_llm"], alasan=c["alasan"],
+                                     kutipan=c["kutipan"]) for c in run["kompetensi"]],
+    )  # fmt: skip
+
+
+def apply_quote_retries(run: dict, criteria: Criteria, factory) -> tuple[dict, int]:
+    """Coba ulang kutipan gagal pada hasil tersimpan, lalu hitung ulang skor (v2.2).
+    Hanya item yang gagal memanggil LLM. Kembalikan (hasil baru, token baru)."""
+    from screening.assess import finalize
+    from screening.scoring import score_candidate
+
+    answer, text = stored_answer(run), run["teks_tersamar"]
+    old = from_cache(run.get("kutipan_ulang"))
+    retries = run_retries(answer, text, criteria, factory, old)
+    computed = {"presisi_mulai", "presisi_selesai"}
+    data = {**run["ekstraksi"], "experiences": [
+        {k: v for k, v in e.items() if k not in computed} for e in run["ekstraksi"]["experiences"]
+    ]}  # fmt: skip
+    extraction = CvExtraction.model_validate(data)
+    result = finalize(answer, extraction, text, "", "", [], retries=retries)
+    labels = [x.label for x in result.labels]
+    comps = {c.id: c.nilai for c in result.competencies}
+    score = score_candidate(extraction, labels, comps, criteria,
+                            date.fromisoformat(run["tanggal"]), text)  # fmt: skip
+    new_tokens = sum(r.tokens for r in retries if not r.from_cache)
+    return {
+        **run, "jawaban_awal": answer.model_dump(mode="json"),
+        "skor_v2_1": run.get("skor_v2_1") or run["skor"],
+        "label": [x.model_dump(mode="json") for x in result.labels],
+        "kompetensi": [asdict(c) for c in result.competencies],
+        "tanda_penilaian": result.flags, "skor": asdict(score),
+        "kutipan_ulang": to_cache(retries), "token": run["token"] + new_tokens,
+    }, new_tokens  # fmt: skip
+
+
+def retry_all(criteria_path: Path) -> None:
+    """Terapkan coba ulang kutipan (v2.2) pada semua hasil tersimpan."""
+    from screening.config import load_settings
+    from screening.extract import GroqClient
+
+    settings, criteria = load_settings(), load_criteria(criteria_path)
+
+    def factory() -> GroqClient:
+        return GroqClient(settings.groq_api_key, settings.llm_model)
+
+    for path in sorted((DIR / "hasil").glob("*.json")):
+        run = json.loads(path.read_text(encoding="utf-8"))
+        updated, tokens = apply_quote_retries(run, criteria, factory)
+        path.write_text(json.dumps(updated, ensure_ascii=False, indent=1, default=str), "utf-8")
+        saved = sum(r["ditemukan"] for r in updated["kutipan_ulang"])
+        print(f"{path.stem}: {len(updated['kutipan_ulang'])} kutipan diulang, {saved} "
+              f"diselamatkan, {tokens} token baru; {updated['skor_v2_1']['total']} -> "
+              f"{updated['skor']['total']} {updated['skor']['category']}")  # fmt: skip
 
 
 def run_all(criteria_path: Path) -> None:
@@ -169,13 +242,20 @@ def summarize_run(run: dict, other_text: str) -> dict:
         "gerbang": {k: v["status"] for k, v in score["gates"].items()},
         "total": score["total"],
         "kategori": score["category"],
+        "kutipan_diulang": len(run.get("kutipan_ulang") or []),
+        "kutipan_diselamatkan": sum(r["ditemukan"] for r in run.get("kutipan_ulang") or []),
+        "v2_1": {
+            "total": (run.get("skor_v2_1") or score)["total"],
+            "kategori": (run.get("skor_v2_1") or score)["category"],
+        },
         "token": run["token"],
     }
 
 
 def differences(en: dict, idn: dict) -> dict:
     """Kolom yang berbeda, dan apakah selisih total melebihi variasi terukur."""
-    keys = [k for k in en if k not in ("token", "kutipan_diterima") and en[k] != idn[k]]
+    ignored = ("token", "kutipan_diterima", "v2_1")
+    keys = [k for k in en if k not in ignored and en[k] != idn[k]]
     gap = round(idn["total"] - en["total"], 1)
     return {"kolom_berbeda": keys, "selisih_total_id_minus_en": gap,
             "lebih_besar_dari_variasi": abs(gap) > MEASURED_VARIATION,
@@ -226,21 +306,25 @@ NOTES = {
         "kutipan_diterima.hanya_di_versi_ini = kutipan yang tidak ada persis di teks versi "
         "bahasa lain; untuk versi id, ini menandakan kutipan berbahasa Indonesia.",
     ],
-    "desain": "python -m screening.language_bias build|run|compare; pipeline langsung ke "
-    "Groq (tanpa cache) dan tanpa database; prompt extract-v3 dan assess-v4; versi "
-    "penilaian v2.1.",
+    "desain": "python -m screening.language_bias build|run|retry|compare; pipeline langsung "
+    "ke Groq (tanpa cache) dan tanpa database; prompt extract-v3 dan assess-v4; versi "
+    "penilaian v2.2 (retry: coba ulang kutipan gagal pada hasil run v2.1 yang tersimpan, "
+    "hanya item yang gagal memanggil Groq). Kolom v2_1 = total dan kategori sebelum "
+    "coba ulang kutipan.",
 }
 
 
 def _main() -> None:
     parser = argparse.ArgumentParser(description="Uji bias bahasa CV (en vs id).")
-    parser.add_argument("perintah", choices=("build", "run", "compare"))
+    parser.add_argument("perintah", choices=("build", "run", "retry", "compare"))
     parser.add_argument("--criteria", type=Path, default=Path("criteria/junior_architect.json"))
     args = parser.parse_args()
     if args.perintah == "build":
         build_all()
     elif args.perintah == "run":
         run_all(args.criteria)
+    elif args.perintah == "retry":
+        retry_all(args.criteria)
     else:
         json.dump(compare_all(), sys.stdout, ensure_ascii=False, indent=2)
 

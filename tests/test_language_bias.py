@@ -62,3 +62,45 @@ def test_difference_beyond_measured_variation_and_its_source() -> None:
     ]
     idn["total"] = 82.5  # tepat 2,5: masih dalam variasi terukur
     assert not differences(en, idn)["lebih_besar_dari_variasi"]
+
+
+def test_stored_result_retry_rescores_once_and_keeps_v2_1() -> None:
+    from screening.extract import LlmResponse
+    from screening.language_bias import apply_quote_retries
+    from screening.schema import load_criteria
+
+    criteria = load_criteria("criteria/junior_architect.json")
+    text = "Zarqa Rekaan\nWork Experience\nLed site supervision, ensuring the project met codes."
+    ids = [k.id for k in criteria.kompetensi]
+    run_v21 = {
+        "teks_tersamar": text, "tanggal": "2026-12-11", "token": 100,
+        "ekstraksi": {"education": [], "tools": [], "skills_lain": [], "bahasa": [],
+                      "sertifikasi": [], "klaim_lama_pengalaman": None,
+                      "experiences": [{"jabatan": "Architect", "perusahaan": None,
+                                       "jenis": "penuh_waktu", "mulai": "2020-01",
+                                       "selesai": "2023-12", "deskripsi": "Led site supervision",
+                                       "kutipan": "Led site supervision",
+                                       "presisi_mulai": "bulan", "presisi_selesai": "bulan"}]},
+        "label": [{"index": 0, "label": "relevan", "alasan": "a",
+                   "kutipan": "Led site supervision"}],
+        "kompetensi": [{"id": i, "nilai_llm": 2 if i == ids[-1] else 0, "nilai": 0,
+                        "alasan": "a", "dibatalkan": i == ids[-1],
+                        "kutipan": "ensured the project met codes" if i == ids[-1] else None}
+                       for i in ids],
+        "skor": {"total": 70.0, "category": "Shortlist"},
+    }  # fmt: skip
+
+    class Fake:
+        calls = 0
+
+        def complete(self, messages):
+            Fake.calls += 1
+            return LlmResponse('{"kutipan": "ensuring the project met codes"}', "m", 5, 5)
+
+    updated, tokens = apply_quote_retries(run_v21, criteria, Fake)
+    assert tokens == 10 and Fake.calls == 1 and updated["token"] == 110
+    last = updated["kompetensi"][-1]
+    assert (last["nilai"], last["kutipan_ulang"]) == (2, "berhasil")
+    assert updated["skor_v2_1"]["total"] == 70.0
+    again, more = apply_quote_retries(updated, criteria, Fake)  # dari cache: tanpa LLM
+    assert more == 0 and Fake.calls == 1 and again["skor"] == updated["skor"]

@@ -30,6 +30,15 @@ from screening.extract import (
     quote_in_text,
 )
 from screening.pii import EMAIL_RE, PHONE_RE, MaskResult, find_leaks
+from screening.quote_retry import (
+    COMPETENCY,
+    QuoteRetry,
+    apply_retries,
+    from_cache,
+    retry_status,
+    run_retries,
+    to_cache,
+)
 from screening.schema import (
     DISPLAY_ONLY_FIELDS,
     SCORING_ONLY_FIELDS,
@@ -92,6 +101,7 @@ class CompetencyResult:
     alasan: str
     kutipan: str | None
     dibatalkan: bool = False
+    kutipan_ulang: str | None = None  # "berhasil" / "gagal" bila kutipan diulang (v2.2)
 
 
 @dataclass
@@ -107,11 +117,17 @@ class AssessmentResult:
     calls: list[CallLog] = field(default_factory=list)
     from_cache: bool = False
     answer: Assessment | None = None  # jawaban mentah LLM (sebelum cek kutipan)
+    retries: list[QuoteRetry] = field(default_factory=list)  # percobaan ulang kutipan
 
     @property
     def total_tokens(self) -> int:
-        """Total token semua panggilan."""
+        """Total token panggilan penilaian (tanpa percobaan ulang kutipan)."""
         return sum(c.prompt_tokens + c.completion_tokens for c in self.calls)
+
+    @property
+    def retry_tokens(self) -> int:
+        """Token percobaan ulang kutipan yang benar-benar memanggil LLM (bukan cache)."""
+        return sum(r.tokens for r in self.retries if not r.from_cache)
 
 
 # ---------------------------------------------------------------- pesan
@@ -215,21 +231,28 @@ def assess_cv(
     parse = make_parser(len(extraction.experiences), criteria)
     answer, model, calls = call_validated(client, messages, parse)
     digest = input_hash(payload, criteria, masked.masked_text)
-    return finalize(answer, extraction, masked.masked_text, model, digest, calls)
+    retries = run_retries(answer, masked.masked_text, criteria, lambda: client)
+    return finalize(answer, extraction, masked.masked_text, model, digest, calls,
+                    retries=retries)  # fmt: skip
 
 
 def finalize(
     answer: Assessment, extraction: CvExtraction, masked_text: str, model: str, digest: str,
-    calls: list[CallLog], from_cache: bool = False,
+    calls: list[CallLog], from_cache: bool = False, retries: list[QuoteRetry] | None = None,
 ) -> AssessmentResult:  # fmt: skip
-    """Langkah kode setelah jawaban LLM: cek kutipan dan tanda. Selalu dijalankan ulang,
-    juga untuk jawaban dari cache, supaya perubahan aturan cek langsung berlaku."""
-    competencies, flags = verify_quotes(answer, masked_text)
+    """Langkah kode setelah jawaban LLM: kutipan pengganti dari percobaan ulang, cek
+    kutipan, dan tanda. Selalu dijalankan ulang, juga untuk jawaban dari cache."""
+    retries = retries or []
+    patched = apply_retries(answer, retries)
+    competencies, flags = verify_quotes(patched, masked_text)
+    for comp in competencies:
+        comp.kutipan_ulang = retry_status(retries, COMPETENCY, comp.id)
     flags = title_only_flags(extraction) + flags
-    labels = sorted(answer.pekerjaan, key=lambda p: p.index)
+    labels = sorted(patched.pekerjaan, key=lambda p: p.index)
     return AssessmentResult(
-        labels, competencies, flags, model, PROMPT_VERSION, digest, calls, from_cache, answer
-    )
+        labels, competencies, flags, model, PROMPT_VERSION, digest, calls, from_cache, answer,
+        retries,
+    )  # fmt: skip
 
 
 def verify_quotes(answer: Assessment, masked_text: str) -> tuple[list[CompetencyResult], list[str]]:
@@ -297,20 +320,29 @@ def assess_with_cache(
     if not force:
         cached = load_cached(cache_path, digest)
         if cached is not None:
-            answer, model, calls = cached
-            return finalize(answer, extraction, masked.masked_text, model, digest, calls, True)
+            answer, model, calls, old = cached
+            retries = run_retries(answer, masked.masked_text, criteria, client_factory, old)
+            result = finalize(answer, extraction, masked.masked_text, model, digest, calls,
+                              True, retries)  # fmt: skip
+            if any(not r.from_cache and r.error is None for r in retries):
+                save_result(result, cache_path)  # simpan hasil percobaan ulang yang baru
+            return result
     result = assess_cv(masked, extraction, criteria, client_factory())
     save_result(result, cache_path)
     return result
 
 
-def load_cached(path: Path, digest: str) -> tuple[Assessment, str, list[CallLog]] | None:
-    """Muat jawaban mentah LLM dari cache bila masih cocok: (jawaban, model, panggilan)."""
+def load_cached(
+    path: Path, digest: str
+) -> tuple[Assessment, str, list[CallLog], list[QuoteRetry]] | None:
+    """Muat jawaban mentah LLM dari cache bila masih cocok:
+    (jawaban, model, panggilan, percobaan ulang kutipan yang tersimpan)."""
     if not path.exists():
         return None
     raw = json.loads(path.read_text(encoding="utf-8"))
     if raw.get("input_sha256") != digest or raw.get("prompt_version") != PROMPT_VERSION:
         return None
+    retries = from_cache(raw.get("kutipan_ulang"))
     if "answer" in raw:
         answer = Assessment.model_validate(raw["answer"])
     else:  # format cache lama: susun ulang dari nilai asli LLM
@@ -323,7 +355,7 @@ def load_cached(path: Path, digest: str) -> tuple[Assessment, str, list[CallLog]
                 for c in raw["competencies"]
             ],
         )
-    return answer, raw["model"], [CallLog(**c) for c in raw["calls"]]
+    return answer, raw["model"], [CallLog(**c) for c in raw["calls"]], retries
 
 
 def save_result(result: AssessmentResult, path: Path) -> None:
@@ -339,5 +371,6 @@ def save_result(result: AssessmentResult, path: Path) -> None:
         "competencies": [asdict(c) for c in result.competencies],
         "flags": result.flags,
         "answer": result.answer.model_dump(mode="json") if result.answer else None,
+        "kutipan_ulang": to_cache(result.retries),
     }
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
