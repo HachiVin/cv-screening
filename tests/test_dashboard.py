@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 from app import views
 from app.main import AppState, create_app
 from screening.extract import LlmResponse, QuotaExceededError
+from tests.login_helper import SESSION_SECRET, login
 from tests.memory_repo import MemoryRepo
 from tests.test_api import EXTRACTION_JSON, KEY, FakeEmbedder, make_pdf
 from tests.test_assess import CV, IDS, answer
@@ -50,9 +52,10 @@ def app_client():
     repo = MemoryRepo()
     Client.quota = False
     state = AppState(repo, KEY, lambda deadline: Client(), FakeEmbedder(), pipeline_timeout=60,
-                     dashboard_user=HR_USER, dashboard_password=HR_PASSWORD)  # fmt: skip
+                     dashboard_user=HR_USER, dashboard_password=HR_PASSWORD,
+                     session_secret=SESSION_SECRET)  # fmt: skip
     with TestClient(create_app(state)) as client:
-        client.auth = (HR_USER, HR_PASSWORD)
+        login(client, HR_USER, HR_PASSWORD)
         ok = client.post("/ingest", headers={"X-API-Key": KEY},
                          data={"lowongan_id": "junior_architect", "sumber": "form"},
                          files={"file": ("cv.pdf", make_pdf(CV))})  # fmt: skip
@@ -155,7 +158,8 @@ def test_criteria_page_is_read_only(app_client) -> None:
     for text in ("Junior Architect", "SMK Teknik Gambar Bangunan", "status pernikahan", "45%",
                  "skor &lt; 47.5", "Zona dekat ambang ±2.5"):  # fmt: skip
         assert text in page.text
-    assert "<form" not in page.text
+    forms = re.findall(r"<form[^>]*>", page.text)
+    assert all('action="/logout"' in f for f in forms)  # hanya logout di navbar
     assert client.post("/kriteria").status_code == 405
 
 
@@ -224,20 +228,20 @@ PROTECTED = ["/", "/kandidat/1", "/kriteria", "/ekspor.csv", "/audit"]
 def test_dashboard_requires_login(app_client, path: str) -> None:
     client, _ = app_client
     anonymous = TestClient(client.app)  # tanpa login sama sekali
-    responses = [anonymous.get(path)] + [
-        client.get(path, auth=auth)
-        for auth in ((HR_USER, "salah"), ("orang-lain", HR_PASSWORD), ("", ""))
-    ]
-    for response in responses:
-        assert response.status_code == 401, path
-        assert response.headers["www-authenticate"].startswith("Basic")
+    response = anonymous.get(path, follow_redirects=False)
+    assert response.status_code == 303
+    assert response.headers["location"].startswith("/login?next=")
+    forged = TestClient(client.app, cookies={"cvs_sesi": "palsu.tandatangan"})
+    assert forged.get(path, follow_redirects=False).status_code == 303
     assert client.get(path).status_code == 200
 
 
 def test_post_decision_requires_login(app_client) -> None:
     client, repo = app_client
     body = {"keputusan": "setuju", "oleh": "Rani", "alasan": "cocok"}
-    assert TestClient(client.app).post("/kandidat/1/keputusan", data=body).status_code == 401
+    response = TestClient(client.app).post("/kandidat/1/keputusan", data=body,
+                                           follow_redirects=False)  # fmt: skip
+    assert response.status_code == 303 and response.headers["location"].startswith("/login")
     assert not [d for d in repo.decisions if d["kandidat_id"] == 1]
 
 
@@ -254,15 +258,19 @@ def test_health_open_and_ingest_uses_api_key_not_login(app_client) -> None:
     assert response.status_code == 202  # cukup API key, tanpa Basic Auth
 
 
-@pytest.mark.parametrize(("user", "password"), [("", ""), ("hr", ""), ("", "sandi")])
-def test_dashboard_503_when_login_not_configured(user: str, password: str) -> None:
+@pytest.mark.parametrize(("user", "password", "secret"), [
+    ("", "", SESSION_SECRET), ("hr", "", SESSION_SECRET), ("", "sandi", SESSION_SECRET),
+    ("hr", "sandi", ""),
+])  # fmt: skip
+def test_dashboard_503_when_login_not_configured(user: str, password: str, secret: str) -> None:
     state = AppState(MemoryRepo(), KEY, lambda d: None, None, 60,
-                     dashboard_user=user, dashboard_password=password)  # fmt: skip
+                     dashboard_user=user, dashboard_password=password,
+                     session_secret=secret)  # fmt: skip
     with TestClient(create_app(state)) as client:
-        client.auth = ("hr", "sandi")
-        for path in PROTECTED:
+        for path in [*PROTECTED, "/login"]:
             response = client.get(path)
             assert response.status_code == 503 and "login belum dikonfigurasi" in response.text
+        assert client.post("/login", data={"username": "hr"}).status_code == 503
         assert client.get("/health").status_code == 200
 
 

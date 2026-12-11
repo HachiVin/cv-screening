@@ -1,7 +1,7 @@
 """Dashboard HR: daftar kandidat, detail, keputusan HR, kriteria (hanya baca), audit,
 ekspor CSV.
 
-Semua halaman di sini memerlukan login HTTP Basic (app/auth.py).
+Semua halaman di sini memerlukan login (form /login, sesi cookie; app/auth.py).
 Data pribadi asli tampil di sini untuk HR, tetapi tidak pernah dikirim ke LLM.
 """
 
@@ -15,7 +15,7 @@ from fastapi.templating import Jinja2Templates
 
 from app import demo, views
 from app.audit import audit_view
-from app.auth import require_same_origin
+from app.auth import require_csrf, require_same_origin
 from screening.db import RUNNING
 from screening.deletion import delete_candidate_data
 
@@ -58,7 +58,8 @@ def detail(request: Request, kandidat_id: int):
     return _render_detail(request, kandidat_id)
 
 
-@router.post("/kandidat/{kandidat_id}/keputusan", dependencies=[Depends(require_same_origin)])
+@router.post("/kandidat/{kandidat_id}/keputusan",
+             dependencies=[Depends(require_same_origin), Depends(require_csrf)])  # fmt: skip
 async def decide(request: Request, kandidat_id: int):
     """Simpan keputusan HR. Alasan dan nama peninjau wajib; skor sistem tidak berubah."""
     form = {k: str(v) for k, v in (await request.form()).items()}
@@ -75,7 +76,8 @@ async def decide(request: Request, kandidat_id: int):
     return RedirectResponse(f"/kandidat/{kandidat_id}#keputusan", status_code=303)
 
 
-@router.post("/kandidat/{kandidat_id}/hapus", dependencies=[Depends(require_same_origin)])
+@router.post("/kandidat/{kandidat_id}/hapus",
+             dependencies=[Depends(require_same_origin), Depends(require_csrf)])  # fmt: skip
 async def delete(request: Request, kandidat_id: int):
     """Hapus data kandidat dari semua tabel, cache LLM, dan inbox; catat audit."""
     form = {k: str(v) for k, v in (await request.form()).items()}

@@ -42,6 +42,7 @@ class AppSettings:
     inbox_dir: Path | None = None  # folder intake n8n (simulasi ekspor JobStreet)
     dashboard_user: str = field(default="", repr=False)  # login dashboard; kosong = 503
     dashboard_password: str = field(default="", repr=False)
+    session_secret: str = field(default="", repr=False)  # SESSION_SECRET: tanda tangan sesi
     retention_days: int | None = None  # RETENSI_HARI; kosong = retensi nonaktif
     worker_count: int = DEFAULT_WORKER_COUNT  # WORKER_COUNT: thread worker antrean
     groq_tpm: int = DEFAULT_GROQ_TPM  # GROQ_TPM: token per menit (pengatur laju bersama)
@@ -76,6 +77,7 @@ def load_app_settings() -> AppSettings:
         inbox_dir=Path(inbox) if (inbox := os.getenv("INBOX_DIR")) else None,
         dashboard_user=os.getenv("DASHBOARD_USER", ""),
         dashboard_password=os.getenv("DASHBOARD_PASSWORD", ""),
+        session_secret=os.getenv("SESSION_SECRET", ""),
         retention_days=parse_retention_days(os.getenv("RETENSI_HARI", "")),
         worker_count=parse_positive_int("WORKER_COUNT", DEFAULT_WORKER_COUNT),
         groq_tpm=parse_positive_int("GROQ_TPM", DEFAULT_GROQ_TPM),

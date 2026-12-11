@@ -60,10 +60,14 @@
 <body>
 <header>
   <strong>CV Screening</strong>
+  {% if request.state.user %}
   <a href="/" class="{{ 'active' if request.url.path == '/' }}">Kandidat</a>
   <a href="/kriteria" class="{{ 'active' if request.url.path == '/kriteria' }}">Kriteria</a>
   <a href="/audit" class="{{ 'active' if request.url.path == '/audit' }}">Audit</a>
   <a href="/ekspor.csv">Ekspor CSV</a>
+  <span>{{ request.state.user }}</span>
+  <form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ request.state.csrf }}"><button type="submit">Logout</button></form>
+  {% endif %}
 </header>
 <main>
 {% if demo %}<p class="notice">Mode demo anonim: nama kandidat dan perusahaan diganti, data pribadi disembunyikan. Data di database tidak diubah.</p>{% endif %}

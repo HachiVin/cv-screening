@@ -148,7 +148,8 @@ Isi `.env` sendiri. File ini ada di `.gitignore` dan tidak boleh di-commit.
 | `DATABASE_URL` | Hanya untuk perintah di host: `postgresql://cv:<sandi>@127.0.0.1:5433/cv_screening` |
 | `DINGTALK_WEBHOOK_URL`, `DINGTALK_SECRET` | Opsional, lihat langkah 5. Kosong = notifikasi dilewati. |
 | `RETENSI_HARI` | Opsional. Kosong = retensi nonaktif (tidak ada angka bawaan; diputuskan HR/legal). Diisi N = kandidat lebih tua dari N hari dihapus setiap hari. |
-| `DASHBOARD_USER`, `DASHBOARD_PASSWORD` | Login dashboard (HTTP Basic). Wajib: bila salah satu kosong, dashboard menjawab 503. |
+| `DASHBOARD_USER`, `DASHBOARD_PASSWORD` | Akun login dashboard (form `/login`). Wajib: bila salah satu kosong, dashboard menjawab 503. |
+| `SESSION_SECRET` | Kunci tanda tangan cookie sesi (acak, panjang). Wajib; mengganti nilainya mengeluarkan semua sesi. |
 | `DASHBOARD_URL` | Opsional. Alamat dashboard untuk tautan di notifikasi (bawaan `http://127.0.0.1:8200`). |
 | `PIPELINE_TIMEOUT`, `LLM_CACHE_DIR`, `INBOX_DIR` | Opsional, biarkan kosong |
 | `WORKER_COUNT` | Jumlah worker antrean (bawaan 1; kuota Groq gratis kecil) |
@@ -423,11 +424,13 @@ PRD.md, EVALUASI.md
   `data/inbox/<id_lowongan>/` dan tujuan `diproses`/`gagal`. Path traversal
   ditolak.
 - **Belum untuk produksi:** dashboard dan form hanya untuk penggunaan lokal dan
-  hanya punya satu akun HR lewat HTTP Basic, tanpa HTTPS. Jangan dibuka ke
-  jaringan publik.
-- **Login dashboard:** password dibandingkan waktu-konstan (`secrets.compare_digest`
-  atas hash), dan POST dashboard dari situs lain (Origin/Referer berbeda) ditolak
-  karena browser mengirim Basic Auth secara otomatis.
+  hanya punya satu akun HR, tanpa HTTPS (cookie sesi belum diberi atribut
+  Secure karena berjalan di http lokal). Jangan dibuka ke jaringan publik.
+- **Login dashboard:** form `/login`, sesi cookie bertanda tangan HMAC (HttpOnly,
+  SameSite=Strict, 8 jam), password dibandingkan waktu-konstan
+  (`secrets.compare_digest` atas hash), 5 kali gagal dalam 15 menit per IP +
+  username dikunci sementara, token CSRF di semua form POST, dan POST dari situs
+  lain (Origin/Referer berbeda) ditolak.
 - **Hapus data dan retensi:** lihat "Cara memakai". POST hapus wajib login,
   konfirmasi ID, dan asal yang sama (Origin/Referer). `/retensi/jalankan` wajib
   `X-API-Key`.

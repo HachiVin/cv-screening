@@ -10,6 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.main import AppState, create_app
+from tests.login_helper import SESSION_SECRET, login
 from tests.memory_repo import MemoryRepo
 from tests.test_api import KEY, FakeEmbedder, ScriptedClient, make_pdf, post, status
 from tests.test_assess import CV
@@ -101,9 +102,10 @@ def test_form_files_are_not_moved(folder_app) -> None:
 def test_dashboard_shows_queue_table(tmp_path: Path) -> None:
     repo = MemoryRepo()
     state = AppState(repo, KEY, lambda d: ScriptedClient(), FakeEmbedder(), 60,
-                     dashboard_user="hr", dashboard_password="sandi")  # fmt: skip
+                     dashboard_user="hr", dashboard_password="sandi",
+                     session_secret=SESSION_SECRET)  # fmt: skip
     with TestClient(create_app(state)) as client:
-        client.auth = ("hr", "sandi")
+        login(client, "hr", "sandi")
         post(client, make_pdf(CV))
         post(client, make_pdf(CV + "\nKedua"))
         repo.claim_job("worker-1")  # kandidat 1 sedang diproses, kandidat 2 antre

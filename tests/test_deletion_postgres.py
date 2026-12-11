@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from app.main import AppState, create_app
 from screening.db import PostgresRepository
 from screening.deletion import FileLocations, run_retention
+from tests.login_helper import SESSION_SECRET, login
 from tests.test_api import KEY, FakeEmbedder, ScriptedClient, make_pdf, submit
 from tests.test_assess import CV
 
@@ -38,9 +39,10 @@ def pg():
     with repo._connect() as conn:
         conn.execute("TRUNCATE kandidat, audit_hapus RESTART IDENTITY CASCADE")
     state = AppState(repo, KEY, lambda d: ScriptedClient(False), FakeEmbedder(), 60,
-                     dashboard_user="hr", dashboard_password="sandi")  # fmt: skip
+                     dashboard_user="hr", dashboard_password="sandi",
+                     session_secret=SESSION_SECRET)  # fmt: skip
     with TestClient(create_app(state)) as client:
-        client.auth = ("hr", "sandi")
+        login(client, "hr", "sandi")
         assert submit(client, make_pdf(CV))["status"] == "selesai"
         assert submit(client, make_pdf(CV + "\nKandidat kedua"))["status"] == "selesai"
         client.post("/kandidat/1/keputusan",

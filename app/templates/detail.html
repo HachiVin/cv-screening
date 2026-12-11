@@ -152,6 +152,7 @@
 
   {% if errors %}<div class="error"><ul class="flags">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
   <form method="post" action="/kandidat/{{ kandidat.id }}/keputusan" style="margin-top:12px">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
     <div class="grid2">
       <div>
         <label for="keputusan-pilih">Keputusan</label>
@@ -193,6 +194,7 @@
   <p class="small">Menghapus kandidat ini dari semua tabel (termasuk data pribadi, hasil penilaian, keputusan HR, dan jejak langkah), cache LLM-nya, serta berkas CV-nya di inbox. Tidak bisa dibatalkan. Yang tersisa hanya catatan audit: ID kandidat, lowongan, waktu, peninjau, dan alasan.</p>
   {% if hapus_errors %}<div class="error"><ul class="flags">{% for e in hapus_errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
   <form method="post" action="/kandidat/{{ kandidat.id }}/hapus" style="margin-top:12px">
+    <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
     <div class="grid2">
       <div>
         <label for="konfirmasi_id">Ketik ulang ID kandidat ({{ kandidat.id }}) untuk konfirmasi</label>

@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import secrets
+import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -21,11 +22,12 @@ from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 
-from app.auth import require_dashboard_login
+from app.auth import LoginRequired, LoginThrottle, require_dashboard_login
 from app.dashboard import router as dashboard_router
 from app.inbox import router as inbox_router
+from app.login import router as login_router
 from app.worker import WorkerPool, failure_reason, process_job
 from screening.db import DONE, FAILED, Repository
 from screening.deletion import FileLocations, run_retention
@@ -56,6 +58,8 @@ class AppState:
     inbox_dir: Path | None = None  # folder intake untuk /inbox/pindah
     dashboard_user: str = field(default="", repr=False)  # kosong = dashboard 503
     dashboard_password: str = field(default="", repr=False)
+    session_secret: str = field(default="", repr=False)  # SESSION_SECRET; kosong = 503
+    clock: Callable[[], float] = time.time  # waktu sesi dan penguncian login (diganti di test)
     notifier: DingTalkNotifier = field(
         default_factory=lambda: DingTalkNotifier(DingTalkConfig())  # tidak dikonfigurasi
     )
@@ -77,6 +81,7 @@ def create_app(state: AppState | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.deps = deps_ = state or _production_state()
+        app.state.login_throttle = LoginThrottle(deps_.clock)
         app.state.notifications = notifications = NotificationQueue(
             deps_.notifier,
             lambda kandidat_id, step: deps_.repo.save_steps(kandidat_id, [step]),
@@ -104,8 +109,17 @@ def create_app(state: AppState | None = None) -> FastAPI:
     app.include_router(inbox_router, dependencies=[Depends(require_api_key)])
     app.add_api_route("/retensi/jalankan", run_retention_now, methods=["POST"],
                       dependencies=[Depends(require_api_key)])  # fmt: skip
+    app.include_router(login_router)
     app.include_router(dashboard_router, dependencies=[Depends(require_dashboard_login)])
+    app.add_exception_handler(LoginRequired, _to_login)
     return app
+
+
+def _to_login(request: Request, exc: LoginRequired) -> RedirectResponse:
+    """Belum login atau sesi kedaluwarsa: ke /login, lalu kembali ke halaman tadi."""
+    from urllib.parse import quote
+
+    return RedirectResponse(f"/login?next={quote(exc.next_path, safe='')}", status_code=303)
 
 
 def _production_state() -> AppState:
@@ -144,6 +158,7 @@ def _production_state() -> AppState:
         settings.dashboard_password, DingTalkNotifier(dingtalk),
         retention_days=settings.retention_days, ocr=ocr, worker_count=settings.worker_count,
         max_attempts=settings.max_attempts, demo=settings.demo_anonymous,
+        session_secret=settings.session_secret,
     )  # fmt: skip
 
 

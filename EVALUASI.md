@@ -317,7 +317,7 @@ container app dengan database `cv_screening_test` semua 438 jalan, 0 dilewati).
   harian dan kapasitas harian tidak diukur. Pengatur laju hanya berlaku di satu
   proses app.
 - **Satu lowongan** yang kriterianya divalidasi (Junior Architect).
-- **Deploy:** lokal di `127.0.0.1` dengan login HTTP Basic satu akun; tanpa
+- **Deploy:** lokal di `127.0.0.1` dengan login form satu akun HR; tanpa
   HTTPS dan hak akses per peran.
 - **Langkah berikutnya:**
   - validasi dengan data dan keputusan HR yang sesungguhnya untuk mengevaluasi

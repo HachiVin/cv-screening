@@ -12,6 +12,7 @@ from app import demo
 from app.main import AppState, create_app
 from screening.extract import LlmResponse
 from screening.notify import DingTalkConfig, DingTalkNotifier
+from tests.login_helper import SESSION_SECRET, login
 from tests.memory_repo import PERSONAL_TABLE, MemoryRepo
 from tests.test_api import EXTRACTION_JSON, KEY, FakeEmbedder, make_pdf
 from tests.test_assess import CV, answer
@@ -53,7 +54,8 @@ def make_app(demo_on: bool, recorder: Recorder) -> tuple[TestClient, MemoryRepo]
     notifier = DingTalkNotifier(DingTalkConfig("https://contoh.invalid/robot", "rahasia-uji"),
                                 post=recorder, sleep=lambda s: None, retry_delay=0)  # fmt: skip
     state = AppState(repo, KEY, lambda deadline: Client(), FakeEmbedder(), pipeline_timeout=60,
-                     dashboard_user=HR[0], dashboard_password=HR[1], notifier=notifier,
+                     dashboard_user=HR[0], dashboard_password=HR[1],
+                     session_secret=SESSION_SECRET, notifier=notifier,
                      demo=demo_on)  # fmt: skip
     return TestClient(create_app(state)), repo
 
@@ -70,7 +72,7 @@ def demo_app():
     recorder = Recorder()
     client, repo = make_app(True, recorder)
     with client:
-        client.auth = HR
+        login(client, *HR)
         submit(client, "CV Sample 3.pdf", CV_DEMO)
         submit(client, "lamaran.pdf", CV_DEMO + "Nomor 2\n")
         assert client.app.state.workers.run_until_empty() == 2
@@ -102,7 +104,7 @@ def test_html_csv_and_dingtalk_have_no_real_personal_or_company_data(demo_app) -
 def test_without_demo_mode_real_data_is_shown() -> None:
     client, _ = make_app(False, Recorder())
     with client:
-        client.auth = HR
+        login(client, *HR)
         submit(client, "CV Sample 3.pdf", CV_DEMO)
         client.app.state.workers.run_until_empty()
         detail = client.get("/kandidat/1").text

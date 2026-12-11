@@ -17,9 +17,13 @@ Masuk:
   JobStreet). Satu pipeline untuk semua sumber.
 - Baca CV (PDF atau DOCX), samarkan data pribadi, ekstraksi terstruktur, saring, nilai,
   ranking, kategori, alasan, dan tanda konfirmasi.
-- Dashboard web (FastAPI + HTML) dan ekspor CSV, dengan login HTTP Basic
-  (satu akun HR dari DASHBOARD_USER dan DASHBOARD_PASSWORD di .env). Bila
-  belum diisi, dashboard menjawab 503 dan tidak pernah terbuka tanpa login.
+- Dashboard web (FastAPI + HTML) dan ekspor CSV, dengan login lewat form /login
+  (satu akun HR dari DASHBOARD_USER dan DASHBOARD_PASSWORD di .env). Sesi cookie
+  ditandatangani SESSION_SECRET: HttpOnly, SameSite=Strict, kedaluwarsa 8 jam.
+  Setelah login kembali ke halaman yang diminta (hanya path relatif). Logout lewat
+  POST. 5 kali gagal dalam 15 menit per IP + username = dikunci sementara; pesan
+  gagal tetap umum. Semua form POST membawa token CSRF. Bila salah satu variabel
+  kosong, dashboard menjawab 503 dan tidak pernah terbuka tanpa login.
   /ingest tetap memakai API key; /health terbuka.
 - Notifikasi per kandidat ke grup DingTalk HR (custom robot webhook, keamanan
   Additional Signature):

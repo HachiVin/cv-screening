@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from app.main import AppState, create_app
 from screening.config import parse_retention_days
 from screening.deletion import FileLocations, cache_files, run_retention
+from tests.login_helper import SESSION_SECRET, login
 from tests.memory_repo import MemoryRepo
 from tests.test_api import KEY, FakeEmbedder, ScriptedClient, make_pdf, submit
 from tests.test_assess import CV
@@ -33,9 +34,9 @@ def env(tmp_path: Path):
     (inbox / "lowongan_lain" / "diproses" / "sama.pdf").write_bytes(pdf)  # kandidat lain
     state = AppState(repo, KEY, lambda d: ScriptedClient(False), FakeEmbedder(), 60,
                      cache_dir=cache, inbox_dir=inbox, dashboard_user=HR[0],
-                     dashboard_password=HR[1])  # fmt: skip
+                     dashboard_password=HR[1], session_secret=SESSION_SECRET)  # fmt: skip
     with TestClient(create_app(state)) as client:
-        client.auth = HR
+        login(client, *HR)
         assert submit(client, pdf)["status"] == "selesai"
         client.post("/kandidat/1/keputusan",
                     data={"keputusan": "setuju", "oleh": "Sari", "alasan": "cocok"})  # fmt: skip
@@ -99,7 +100,13 @@ def test_wrong_confirmation_rejected(env, data: dict, message: str) -> None:
 
 def test_delete_requires_login_same_origin_and_existing_candidate(env) -> None:
     client, repo, *_ = env
-    assert TestClient(client.app).post("/kandidat/1/hapus", data=form()).status_code == 401
+    anonymous = TestClient(client.app).post(
+        "/kandidat/1/hapus", data=form(), follow_redirects=False
+    )
+    assert anonymous.status_code == 303 and anonymous.headers["location"].startswith("/login")
+    assert (
+        client.post("/kandidat/1/hapus", data={**form(), "csrf_token": "salah"}).status_code == 403
+    )
     cross = client.post("/kandidat/1/hapus", data=form(), headers={"Origin": "http://evil.test"})
     assert cross.status_code == 403
     assert client.post("/kandidat/9/hapus", data=form("9")).status_code == 404
