@@ -194,7 +194,7 @@ def education_rows(ekstraksi: dict) -> list[dict]:
     """Pendidikan untuk halaman detail: jenjang, jurusan, tahun, status.
     Nama institusi sengaja tidak ditampilkan: nama kampus tidak dinilai (PRD 7)."""
     rows = []
-    for edu in ekstraksi.get("education") or []:
+    for edu in (ekstraksi.get("data") or {}).get("education") or []:
         start, end = edu.get("tahun_mulai"), edu.get("tahun_selesai")
         years = " – ".join(str(y) for y in (start, end) if y) or "-"
         rows.append({

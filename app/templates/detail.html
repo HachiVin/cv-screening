@@ -80,7 +80,7 @@
           <tr>
             <td class="num">{{ j.index }}</td>
             <td>{{ j.jabatan }}{% if j.perusahaan %}<br><span class="small muted">{{ j.perusahaan }}</span>{% endif %}</td>
-            <td class="small">{{ j.periode }}{% if j.jenis %}<br><span class="muted">{{ j.jenis | replace('_', ' ') }}</span>{% endif %}</td>
+            <td class="small nowrap">{{ j.periode }}{% if j.jenis %}<br><span class="muted">{{ j.jenis | replace('_', ' ') }}</span>{% endif %}</td>
             <td class="num">{{ j.bulan }}</td>
             <td><span class="tag">{{ j.label or '-' }}</span></td>
             <td class="small">{{ j.alasan or '-' }}

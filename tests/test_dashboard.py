@@ -386,12 +386,12 @@ def test_detail_danger_zone_open_on_error(app_client) -> None:
 
 
 def test_education_rows_without_institution() -> None:
-    rows = views.education_rows({"education": [
+    rows = views.education_rows({"data": {"education": [
         {"jenjang": "S1", "jurusan": "Arsitektur", "institusi": "Institut Rekaan",
          "tahun_mulai": 2018, "tahun_selesai": 2022, "status": "lulus"},
         {"jenjang": None, "jurusan": None, "institusi": None, "tahun_mulai": None,
          "tahun_selesai": None, "status": "tidak_diketahui"},
-    ]})  # fmt: skip
+    ]}})  # fmt: skip
     assert rows == [
         {"jenjang": "S1", "jurusan": "Arsitektur", "tahun": "2018 – 2022", "status": "Lulus"},
         {"jenjang": "-", "jurusan": "-", "tahun": "-", "status": "Tidak diketahui"},
@@ -426,3 +426,13 @@ def test_pages_use_shared_stylesheet_without_inline_style(app_client, path: str)
     assert 'href="/static/app.css"' in login_page and "style=" not in login_page
     assert 'for="username"' in login_page and 'for="password"' in login_page
     assert client.get("/static/app.css").status_code == 200
+
+
+def test_detail_education_read_from_stored_extraction(app_client) -> None:
+    client, repo = app_client
+    stored = repo.get_candidate(1)["ekstraksi"]
+    stored["data"]["education"] = [{"jenjang": "S1", "jurusan": "Arsitektur Rekaan",
+                                    "institusi": "Kampus Rekaan", "tahun_mulai": 2015,
+                                    "tahun_selesai": 2019, "status": "lulus"}]  # fmt: skip
+    rows = views.detail_view({**repo.get_candidate(1), "ekstraksi": stored})["pendidikan"]
+    assert rows[0]["jurusan"] == "Arsitektur Rekaan" and "institusi" not in rows[0]
