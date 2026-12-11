@@ -27,6 +27,19 @@ lambat dan penilaiannya bisa tidak konsisten antar-CV (PRD 1).
 - Kasus ambigu masuk Perlu ditinjau. Keputusan akhir tetap di tangan HR dan
   tercatat beserta alasannya.
 
+**Fitur utama:**
+
+- Intake lewat form dan folder (n8n), PDF dan DOCX, OCR untuk halaman PDF tanpa teks.
+- Antrean tahan restart di Postgres: `/ingest` menjawab 202, worker (`WORKER_COUNT`)
+  memproses di latar; kuota Groq (429) mengembalikan CV ke antrean, bukan gagal.
+- Pengatur laju bersama untuk kuota Groq (`GROQ_TPM`, `GROQ_RPM`).
+- Dashboard dengan login: daftar, detail (skor, kutipan bukti, tanda, pertanyaan
+  wawancara), keputusan HR, kriteria, audit, ekspor CSV, hapus data, retensi.
+- Notifikasi DingTalk tanpa data kontak.
+- Mode demo anonim (`DEMO_ANONIM=1`) dan reset demo (`python -m screening.demo_reset`)
+  untuk presentasi.
+- Alat evaluasi: e2e, uji kestabilan, uji bahasa, OCR, load test (EVALUASI.md).
+
 ## Arsitektur
 
 ```mermaid
@@ -141,7 +154,7 @@ Isi `.env` sendiri. File ini ada di `.gitignore` dan tidak boleh di-commit.
 | `WORKER_COUNT` | Jumlah worker antrean (bawaan 1; kuota Groq gratis kecil) |
 | `GROQ_TPM`, `GROQ_RPM` | Pengatur laju bersama semua worker (bawaan 8000 token dan 30 permintaan per menit, batas free tier `openai/gpt-oss-20b`; sumber di PRD 3) |
 | `MAKS_PERCOBAAN` | Berapa kali CV dikembalikan ke antrean karena 429 sebelum gagal permanen (bawaan 5) |
-| `DEMO_ANONIM` | `1` = mode demo anonim untuk presentasi (lihat "Mode demo"); bawaan `0` |
+| `DEMO_ANONIM` | `1` = mode demo anonim untuk presentasi (lihat "Persiapan hari presentasi"); bawaan `0` |
 
 ### 2. Jalankan layanan
 
@@ -377,10 +390,12 @@ screening/          pipeline: pdf_reader, docx_reader, pii, extract, assess, exp
                     scoring, tool_evidence, interview, embed, notify, deletion, pipeline, db, config,
                     language (deteksi bahasa CV), e2e, stability, results_export,
                     language_bias (uji bias bahasa, hasil di evaluasi/uji_bahasa.json),
-                    rate_limit (pengatur laju Groq), loadtest (evaluasi/load_test.json)
+                    rate_limit (pengatur laju Groq), loadtest (evaluasi/load_test.json),
+                    demo_reset (reset database untuk presentasi)
 app/                FastAPI: main (/ingest, /kandidat/{id}/status, /retensi/jalankan),
                     worker (antrean), inbox (/inbox/pindah),
-                    auth (login), dashboard, views, audit (/audit)
+                    auth (login), dashboard, views, audit (/audit),
+                    demo (mode demo anonim)
 app/templates/      halaman dashboard (Jinja2)
 criteria/           kriteria lowongan (JSON)
 sql/schema.sql      skema database; data pribadi di skema `pribadi`

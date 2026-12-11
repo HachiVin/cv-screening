@@ -26,7 +26,10 @@ def test_trace_step_success_failure_cache_and_tokens() -> None:
     )  # fmt: skip
     assert failed.status == "gagal" and failed.prompt_tokens == 200
     assert "kompetensi x: gagal" in failed.catatan
-    assert cache.status == "cache" and cache.prompt_tokens is None
+    # cache: token panggilan asli dicatat (seperti ekstraksi/penilaian dari cache), detik 0
+    assert (cache.status, cache.prompt_tokens, cache.completion_tokens, cache.detik) == (
+        "cache", 100, 40, 0.0,
+    )  # fmt: skip
 
 
 def test_errors_are_not_cached() -> None:

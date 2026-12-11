@@ -3,7 +3,8 @@
 Yang dikirim: Shortlist, Perlu ditinjau, Tidak lolos bertanda "gerbang di ambang
 batas", dan kandidat yang gagal diproses. Tidak lolos biasa tidak dikirim.
 Notifikasi gagal maksimal 1 per kandidat (langkah `notifikasi_gagal` berstatus ok);
-untuk 429 hanya dikirim pada percobaan terakhir n8n (diputuskan di app/main.py).
+untuk 429 baru dikirim bila CV gagal permanen setelah MAKS_PERCOBAAN (diputuskan
+worker di app/worker.py, bukan n8n).
 
 Isi pesan: nama, lowongan, kategori, skor, tanda (tanpa konfirmasi rutin), satu
 alasan utama, dan tautan detail dashboard. Tidak ada email, telepon, alamat, atau

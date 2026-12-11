@@ -127,21 +127,24 @@ class StepRecorder:
 
 def record_quote_retries(rec: StepRecorder, retries: list[QuoteRetry]) -> None:
     """Langkah "kutipan_ulang" di jejak: ok = semua berhasil, gagal = ada yang tetap tidak
-    ditemukan, cache = semua dari cache. Tidak ada langkah bila tidak ada kutipan gagal."""
+    ditemukan, cache = semua dari cache. Tidak ada langkah bila tidak ada kutipan gagal.
+    Untuk cache, token yang dicatat adalah token panggilan asli (sama seperti langkah
+    ekstraksi/penilaian dari cache; status `cache` = bukan pemakaian baru) dan detik 0."""
     if not retries:
         return
-    calls = [c for r in retries if not r.from_cache for c in r.calls]
     if all(r.from_cache for r in retries):
-        status = "cache"
+        status, calls = "cache", [c for r in retries for c in r.calls]
     else:
         status = "ok" if all(r.ditemukan for r in retries) else "gagal"
+        calls = [c for r in retries if not r.from_cache for c in r.calls]
     notes = [
         f"{r.jenis} {r.item}: {'berhasil' if r.ditemukan else 'gagal'}"
         + (" (cache)" if r.from_cache else "") + (f" ({r.error[:80]})" if r.error else "")
         for r in retries
     ]  # fmt: skip
     rec.steps.append(StepLog(
-        "kutipan_ulang", status, round(sum(c.seconds for c in calls), 2),
+        "kutipan_ulang", status,
+        0.0 if status == "cache" else round(sum(c.seconds for c in calls), 2),
         model=calls[-1].model if calls else None,
         prompt_tokens=sum(c.prompt_tokens for c in calls) if calls else None,
         completion_tokens=sum(c.completion_tokens for c in calls) if calls else None,

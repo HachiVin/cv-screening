@@ -120,7 +120,7 @@ membuat draf kriteria dari deskripsi lowongan adalah pengembangan.
 | Gerbang, skor, kategori | Kode Python | Tidak pernah oleh LLM |
 | Penyimpanan | PostgreSQL | Jejak setiap langkah dicatat |
 | Orkestrasi | n8n self-hosted | Form Trigger + pemantau folder |
-| Notifikasi | DingTalk custom robot (webhook) | Cadangan: Telegram |
+| Notifikasi | DingTalk custom robot (webhook) | Cadangan bila DingTalk tidak bisa dipakai: Telegram (tidak dibuat di PoC) |
 
 Semua layanan gratis; tidak ada layanan yang meminta metode pembayaran.
 
@@ -310,6 +310,11 @@ Pertanyaan tidak mengubah skor atau kategori.
   ekstraksi per kolom (diperiksa manual), jumlah kutipan yang gagal dicek,
   waktu dan token per CV.
 - Dengan 5 CV, angka dilaporkan apa adanya dengan n, bukan sebagai akurasi umum.
+- Token dan waktu LLM per CV (EVALUASI 7): v1 rata-rata 7.887 token dan 6,4 detik
+  (cache pengembangan); v2.2 rata-rata 9.878 token dan 8,8 detik (ekstraksi +
+  penilaian + coba ulang kutipan; token dari `jejak_langkah`, waktu dari cache).
+  Langkah `kutipan_ulang` dari cache mencatat token panggilan aslinya, sama seperti
+  ekstraksi dan penilaian dari cache (status `cache` = bukan pemakaian baru).
 - Versi penilaian: setiap skor mencatat versi aturan hitungnya
   (`skor.versi_penilaian`). Hasil tiap versi untuk Kandidat 1–5 disimpan di
   `evaluasi/hasil_vN.json`: skor per komponen, total, kategori, status gerbang,
@@ -345,7 +350,11 @@ Pertanyaan tidak mengubah skor atau kategori.
 
 ## 9. Keterbatasan yang diketahui
 
-- Groq free tier: batas token per menit dan per hari.
+- Groq free tier: batas token per menit dan per hari. Pengatur laju app hanya
+  memodelkan batas per menit; batas harian tidak dimodelkan (juga tidak di load
+  test), dan pengatur laju hanya berlaku di satu proses app.
+- Kestabilan versi penilaian v2.x tidak diukur dengan beberapa run; OCR hanya
+  diuji pada PDF gambar buatan, bukan pindaian sungguhan (EVALUASI).
 - Regex bisa melewatkan nama yang muncul tanpa pola jelas.
 - Spasi rusak di PDF (mis. "JU NI OR") berasal dari file; ditangani di tahap LLM.
 - Folder sebagai simulasi ekspor JobStreet, bukan integrasi API resmi.
