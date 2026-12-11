@@ -272,19 +272,19 @@ sebagian besar latensi adalah waktu antre.
 
 ## 9. Pengujian sistem
 
-**Test otomatis akhir:** 438 test (430 di host + 8 yang memerlukan Postgres; di
-container app dengan database `cv_screening_test` semua 438 jalan, 0 dilewati).
+**Test otomatis akhir:** 527 test (518 di host + 9 yang memerlukan Postgres; di
+container app dengan database `cv_screening_test` semua 527 jalan, 0 dilewati).
 `ruff check .` dan `ruff format --check .` bersih.
 
 | Area | File (jumlah test) |
 | --- | --- |
 | Baca CV | test_pdf_reader (14), test_docx_reader (10) |
-| Data pribadi | test_pii (24), test_deletion (19), test_deletion_postgres (2), test_demo (7) |
+| Data pribadi | test_pii (24), test_deletion (19), test_deletion_postgres (3), test_demo (9) |
 | LLM | test_extract (33), test_assess (16), test_quote_retry (3), test_language_bias (4) |
-| Perhitungan | test_experience (10), test_scoring (48), test_tool_evidence (20), test_interview (16), test_embed (3) |
+| Perhitungan | test_experience (10), test_scoring (51), test_tool_evidence (20), test_interview (16), test_embed (3) |
 | API, antrean, laju | test_api (14), test_queue (6), test_queue_postgres (5), test_rate_limit (13), test_config (9) |
-| Dashboard | test_dashboard (33), test_audit (9) |
-| Intake dan notifikasi | test_inbox (49), test_n8n_workflows (26), test_notify (32) |
+| Dashboard | test_dashboard (59), test_audit (9), test_login (21), test_hr_detail (19), test_hr_format (18) |
+| Intake dan notifikasi | test_inbox (49), test_n8n_workflows (26), test_notify (31) |
 | Evaluasi dan alat | test_e2e (1), test_stability (2), test_results_export (2), test_loadtest (5), test_demo_reset (3) |
 
 **Uji end-to-end yang dijalankan:**
@@ -300,8 +300,11 @@ container app dengan database `cv_screening_test` semua 438 jalan, 0 dilewati).
 - **`screening.demo_reset`:** setiap kali dijalankan, 5 CV selesai dengan hasil
   v2.2, notifikasi DingTalk 5 kali "dilewati", 0 token Groq baru.
 - **DingTalk sungguhan:** 6 pesan (1 Shortlist, 3 Perlu ditinjau, 1 Tidak lolos
-  bertanda ambang batas, 1 gagal diproses), semuanya `ok`, pada versi v1. Sesudah
-  itu (judul pesan, pertanyaan wawancara, aturan 429 di app, mode demo) hanya diuji
+  bertanda ambang batas, 1 gagal diproses), semuanya `ok`, pada versi v1. Format
+  akhir (markdown bahasa HR: Nama, Lowongan, Kategori, Skor, Perlu dikonfirmasi,
+  Alasan utama, Pertanyaan, Saran, tautan dashboard) dikirim sungguhan sebagai
+  pesan contoh mode demo dari data tersimpan (Kandidat 5, Tidak lolos bertanda),
+  `ok`. Pesan gagal diproses dan aturan 429 di app pada format akhir hanya diuji
   dengan server palsu.
 
 **Kebocoran data pribadi:**

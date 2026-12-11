@@ -33,9 +33,11 @@ lambat dan penilaiannya bisa tidak konsisten antar-CV (PRD 1).
 - Antrean tahan restart di Postgres: `/ingest` menjawab 202, worker (`WORKER_COUNT`)
   memproses di latar; kuota Groq (429) mengembalikan CV ke antrean, bukan gagal.
 - Pengatur laju bersama untuk kuota Groq (`GROQ_TPM`, `GROQ_RPM`).
-- Dashboard dengan login: daftar, detail (skor, kutipan bukti, tanda, pertanyaan
-  wawancara), keputusan HR, kriteria, audit, ekspor CSV, hapus data, retensi.
-- Notifikasi DingTalk tanpa data kontak.
+- Dashboard dengan login form, dalam bahasa HR: daftar, detail (profil singkat,
+  alasan kategori, "Perlu dikonfirmasi", saran tindakan, kutipan bukti, pertanyaan
+  wawancara), CV asli, keputusan recruiter, kriteria, audit, ekspor CSV, hapus
+  data, retensi.
+- Notifikasi DingTalk (markdown) dalam bahasa HR, tanpa data kontak.
 - Mode demo anonim (`DEMO_ANONIM=1`) dan reset demo (`python -m screening.demo_reset`)
   untuk presentasi.
 - Alat evaluasi: e2e, uji kestabilan, uji bahasa, OCR, load test (EVALUASI.md).
@@ -205,8 +207,15 @@ Aturan notifikasi (PRD 2):
 
 - **Yang dikirim:** Shortlist, Perlu ditinjau, Tidak lolos yang bertanda
   "gerbang di ambang batas", dan CV yang gagal diproses.
-- **Isi pesan:** tanpa email, telepon, alamat, atau tautan pribadi. Memuat
-  maksimal 3 pertanyaan wawancara yang disarankan (tanpa konfirmasi rutin).
+- **Bentuk:** markdown, judul tebal "<Kategori>: <Nama>" (Tidak lolos bertanda:
+  "Tidak lolos, perlu dicek: <Nama>"), lalu butir Nama, Lowongan, Kategori, Skor
+  (format Indonesia, 49,9), Perlu dikonfirmasi (maks. 3 label, lalu "+N lainnya"),
+  Alasan utama (satu frasa), Pertanyaan wawancara yang disarankan (maks. 3,
+  bernomor), dan Saran; baris terakhir tautan "[Buka di dashboard](<url>)".
+  CV gagal diproses: Berkas, Lowongan, Kategori, Alasan utama, dan Saran.
+- **Isi pesan:** teks dari data dan fungsi yang sama dengan halaman detail
+  (`app/hr_detail.notification_text`), tanpa istilah teknis, konfirmasi rutin,
+  email, telepon, alamat, atau tautan pribadi.
 - **Batas kirim:** maksimal 20 pesan per menit.
 - **Hasil kirim:** tercatat di jejak langkah kandidat.
 
@@ -228,9 +237,15 @@ Aturan notifikasi (PRD 2):
 - **Dashboard:** http://127.0.0.1:8200 (login dengan `DASHBOARD_USER` /
   `DASHBOARD_PASSWORD`; berlaku juga untuk `/ekspor.csv`)
   - Daftar kandidat dengan peringkat, filter, dan urutan.
-  - Detail: gerbang, rincian skor, label pekerjaan beserta kutipannya,
-    kompetensi, tanda, kemiripan embedding (informasi), dan pertanyaan
-    wawancara yang disarankan.
+  - Daftar dalam bahasa HR: tab "Belum diputuskan", "Total diproses", filter
+    lowongan, sumber Form/Folder dan format PDF/DOCX.
+  - Detail dalam bahasa HR: profil singkat (pengalaman, posisi terakhir,
+    pendidikan tertinggi), alasan kategori sebagai kalimat biasa, kartu "Perlu
+    dikonfirmasi" (satu kartu per hal, dengan pertanyaannya), saran tindakan,
+    syarat wajib, rincian skor, label pekerjaan beserta kutipannya, kompetensi,
+    dan kemiripan embedding (informasi). Istilah teknis hanya di bagian rincian.
+  - **Lihat CV asli:** CV asli (PDF tampil di browser, DOCX diunduh) dari semua
+    jalur, hanya setelah login dan tidak dalam mode demo.
   - Pertanyaan wawancara dibuat dari template per jenis tanda
     (`screening/interview.py`), tanpa LLM, dan menyebut jabatan serta
     perusahaan terkait. Juga ada di kolom CSV `pertanyaan_wawancara`.
@@ -241,8 +256,10 @@ Aturan notifikasi (PRD 2):
   - Tanda "Pengalaman design & build belum terbukti di CV" muncul bila gerbang
     pengalaman Perlu ditinjau (relevan < 24 bulan, relevan + sebagian >= 24).
     Tidak mengubah skor atau kategori.
-  - HR bisa menyetujui, menolak, atau mengubah kategori. Nama peninjau dan
-    alasan wajib diisi, dan skor sistem tidak berubah.
+  - **Keputusan recruiter:** "Lanjut ke wawancara", "Tidak dilanjutkan", atau
+    "Tunda, perlu info tambahan" (tanpa pilihan bawaan; kategori sistem tampil
+    sebagai petunjuk). Nama peninjau dan alasan wajib diisi; nama peninjau
+    terakhir diingat selama sesi. Skor sistem tidak berubah.
   - Kriteria lowongan (hanya baca): http://127.0.0.1:8200/kriteria
   - **Audit:** http://127.0.0.1:8200/audit. Per bahasa CV, sumber, dan format:
     jumlah, persen per kategori, dan rata-rata skor. Juga kesepakatan sistem vs HR
@@ -292,8 +309,9 @@ Mengembalikan isi database sebelum reset (bila perlu):
 **Mode demo anonim** (`DEMO_ANONIM=1`): dashboard, CSV, dan DingTalk menampilkan
 "Kandidat N" (N dari nama berkas "CV Sample N", selain itu "Kandidat #<id>") dan
 "Perusahaan A, B, ..." per kandidat, termasuk di tanda, alasan, kutipan, dan
-pertanyaan wawancara; panel data pribadi disembunyikan. Data di database tidak
-diubah. Untuk screenshot dan presentasi.
+pertanyaan wawancara; panel data pribadi dan tombol CV asli disembunyikan
+(`/kandidat/{id}/cv` menjawab 404). Data di database tidak diubah. Untuk
+screenshot dan presentasi.
 
 ## Menambah lowongan
 
@@ -419,6 +437,9 @@ PRD.md, EVALUASI.md
   pernikahan, foto, dan nama kampus (PRD 7).
 - **Antrean:** berkas CV yang menunggu diproses disimpan di skema `pribadi`
   (`pribadi.antrean`) dan dihapus begitu CV selesai atau gagal permanen.
+- **CV asli:** disimpan di `pribadi.berkas_cv` (semua jalur), hanya bisa dibuka
+  setelah login, tidak tampil dalam mode demo, dan ikut terhapus oleh hapus data
+  serta retensi.
 - **Endpoint terlindung:** `/ingest`, `/kandidat/{id}/status`, dan `/inbox/*` wajib memakai header
   `X-API-Key`. `/inbox/pindah` hanya menerima nama berkas `.pdf`/`.docx` di dalam
   `data/inbox/<id_lowongan>/` dan tujuan `diproses`/`gagal`. Path traversal
