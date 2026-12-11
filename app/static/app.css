@@ -293,3 +293,4 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .tag { display: inline-block; padding: 2px var(--s2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font-size: 0.929rem; white-space: nowrap; }
 [hidden] { display: none !important; }
 .col-main, .col-side { min-width: 0; }
+.card * + h3 { margin-top: var(--s4); }
