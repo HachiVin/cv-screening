@@ -6,12 +6,13 @@ Notifikasi gagal maksimal 1 per kandidat (langkah `notifikasi_gagal` berstatus o
 untuk 429 baru dikirim bila CV gagal permanen setelah MAKS_PERCOBAAN (diputuskan
 worker di app/worker.py, bukan n8n).
 
-Isi pesan (maks. 8 baris, bahasa HR): kategori dan nama, lowongan dan skor, profil
-singkat, alasan kategori (1 kalimat), maks. 3 label "Perlu dikonfirmasi" (+N lainnya),
-saran tindakan, dan tautan dashboard. Teks HR dibuat oleh fungsi yang sama dengan
-dashboard (app/hr_detail.notification_text); modul ini hanya menyusunnya. Tidak ada
-pertanyaan wawancara, email, telepon, alamat, atau tautan pribadi; sisa pola kontak
-di teks dibersihkan sekali lagi sebelum dikirim.
+Bentuk pesan: actionCard (judul tebal "<Kategori> · <Nama> · Skor 49,9", lowongan,
+profil 3 butir, "Kenapa <kategori>" satu frasa, maks. 3 butir "Perlu dikonfirmasi"
+lalu "+N lainnya", saran, dan tombol "Buka di dashboard"). Bila DingTalk menolak
+actionCard, dikirim markdown yang sama dengan tautan biasa. Teks HR dibuat dari data
+dan fungsi yang sama dengan dashboard (app/hr_detail.notification_text); modul ini
+hanya menyusunnya. Tidak ada pertanyaan wawancara, email, telepon, alamat, atau tautan
+pribadi; sisa pola kontak di teks dibersihkan sekali lagi sebelum dikirim.
 
 URL webhook dan secret tidak pernah dicetak atau ditulis ke log/jejak langkah:
 catatan kegagalan hanya berisi kode (errcode DingTalk, status HTTP, atau nama jenis
@@ -45,6 +46,8 @@ FAILURE_STEP = "notifikasi_gagal"
 BORDERLINE_MARKER = "gerbang di ambang batas"
 MAX_PER_MINUTE = 20  # batas DingTalk per robot
 ERR_TOO_FAST = 130101  # errcode DingTalk: "send too fast"
+ERR_SECURITY = 310000  # errcode DingTalk: tanda tangan/keamanan tidak cocok
+BUTTON = "Buka di dashboard"
 REQUEST_TIMEOUT = 10.0
 FAILED = "Gagal diproses"
 
@@ -77,8 +80,8 @@ class Notice:
     lowongan: str
     kategori: str
     skor: float | None
-    alasan: str  # 1 kalimat alasan kategori; untuk CV gagal: kenapa gagal
-    profil: str = ""
+    alasan: str  # frasa alasan kategori; untuk CV gagal: kenapa gagal
+    profil: list[str] = field(default_factory=list)  # maks. 3 butir
     konfirmasi: list[str] = field(default_factory=list)  # label "Perlu dikonfirmasi"
     saran: str = ""
     perlu_dicek: bool = False  # Tidak lolos bertanda gerbang di ambang batas
@@ -109,7 +112,7 @@ def success_notice(
         return None
     return Notice(
         kandidat_id, nama, lowongan, category, score_total, hr.get("alasan", ""),
-        profil=hr.get("profil", ""), konfirmasi=list(hr.get("konfirmasi", [])),
+        profil=list(hr.get("profil", [])), konfirmasi=list(hr.get("konfirmasi", [])),
         saran=hr.get("saran", ""), perlu_dicek=category == REJECT,
     )  # fmt: skip
 
@@ -133,13 +136,12 @@ def scrub_contacts(text: str) -> str:
 
 
 def message_title(notice: Notice) -> str:
-    """Judul pesan: "<Kategori> · <Nama>". Tidak lolos yang dikirim selalu bertanda
+    """Judul: "<Kategori> · <Nama> · Skor 49,9". Tidak lolos yang dikirim selalu bertanda
     gerbang di ambang batas, jadi ditulis "Tidak lolos, perlu dicek"."""
     if notice.gagal:
         return f"{FAILED} · {notice.nama}"
-    if notice.perlu_dicek:
-        return f"Tidak lolos, perlu dicek · {notice.nama}"
-    return f"{notice.kategori} · {notice.nama}"
+    kind = "Tidak lolos, perlu dicek" if notice.perlu_dicek else notice.kategori
+    return f"{kind} · {notice.nama} · Skor {score_text(notice.skor)}"
 
 
 def score_text(value: float | None) -> str:
@@ -147,33 +149,67 @@ def score_text(value: float | None) -> str:
     return "-" if value is None else f"{value:.1f}".replace(".", ",")
 
 
-def labels_text(labels: list[str]) -> str:
-    """Maks. 3 label, lalu "(+N lainnya)"."""
-    if not labels:
-        return "tidak ada"
+def bullets(items: list[str]) -> str:
+    return "\n".join(f"- {x}" for x in items)
+
+
+def labels_list(labels: list[str]) -> list[str]:
+    """Maks. 3 label, lalu "+N lainnya"."""
     rest = len(labels) - MAX_LABELS
-    return ", ".join(labels[:MAX_LABELS]) + (f" (+{rest} lainnya)" if rest > 0 else "")
+    return labels[:MAX_LABELS] + ([f"+{rest} lainnya"] if rest > 0 else [])
 
 
-def message_lines(notice: Notice) -> list[str]:
-    """Baris isi pesan (tanpa judul dan tautan)."""
+def why_label(notice: Notice) -> str:
+    """ "Kenapa Shortlist", "Kenapa perlu ditinjau", "Kenapa tidak lolos"."""
+    return notice.kategori if notice.kategori == SHORTLIST else notice.kategori.lower()
+
+
+def message_blocks(notice: Notice) -> list[str]:
+    """Blok isi pesan (dipisah baris kosong), tanpa tautan/tombol."""
+    blocks = [f"**{message_title(notice)}**"]
     if notice.gagal:
-        lines = [f"**Berkas:** {notice.nama} · {notice.lowongan}",
-                 f"**Kenapa:** {notice.alasan}"]  # fmt: skip
+        blocks += [notice.lowongan, f"**Kenapa gagal:** {notice.alasan}"]
     else:
-        lines = [f"{notice.lowongan} · skor {score_text(notice.skor)}",
-                 f"**Profil:** {notice.profil}", f"**Kenapa:** {notice.alasan}",
-                 f"**Perlu dikonfirmasi:** {labels_text(notice.konfirmasi)}"]  # fmt: skip
-    return lines + ([f"**Saran:** {notice.saran}"] if notice.saran else [])
+        blocks += [notice.lowongan, bullets(notice.profil),
+                   f"**Kenapa {why_label(notice)}:** {notice.alasan}"]  # fmt: skip
+        if notice.konfirmasi:
+            blocks.append("**Perlu dikonfirmasi:**\n" + bullets(labels_list(notice.konfirmasi)))
+    return blocks + ([f"**Saran:** {notice.saran}"] if notice.saran else [])
+
+
+def detail_link(notice: Notice, dashboard_url: str) -> str:
+    return f"{dashboard_url.rstrip('/')}/kandidat/{notice.kandidat_id}"
+
+
+def message_text(notice: Notice) -> str:
+    return scrub_contacts("\n\n".join(b for b in message_blocks(notice) if b))
+
+
+def render_action_card(notice: Notice, dashboard_url: str) -> dict:
+    """Badan JSON actionCard DingTalk dengan satu tombol ke halaman detail."""
+    card = {"title": scrub_contacts(message_title(notice)), "text": message_text(notice),
+            "btnOrientation": "0", "singleTitle": BUTTON,
+            "singleURL": detail_link(notice, dashboard_url)}  # fmt: skip
+    return {"msgtype": "actionCard", "actionCard": card}
 
 
 def render_markdown(notice: Notice, dashboard_url: str) -> dict:
-    """Badan JSON pesan markdown DingTalk (maks. 8 baris)."""
-    title = message_title(notice)
-    link = f"{dashboard_url.rstrip('/')}/kandidat/{notice.kandidat_id}"
-    body = "\n\n".join([f"#### {title}", *message_lines(notice)])
-    text = scrub_contacts(body) + f"\n\n[Lihat detail di dashboard]({link})"
-    return {"msgtype": "markdown", "markdown": {"title": scrub_contacts(title), "text": text}}
+    """Cadangan: markdown yang sama dengan tautan biasa sebagai pengganti tombol."""
+    link = f"[{BUTTON}]({detail_link(notice, dashboard_url)})"
+    return {
+        "msgtype": "markdown",
+        "markdown": {
+            "title": scrub_contacts(message_title(notice)),
+            "text": f"{message_text(notice)}\n\n{link}",
+        },
+    }
+
+
+def is_content_rejected(error: str | None) -> bool:
+    """DingTalk menerima kiriman tetapi menolak isinya (bukan batas kirim/tanda tangan)."""
+    if not error or not error.startswith("errcode "):
+        return False
+    return error not in (f"errcode {ERR_TOO_FAST}", f"errcode {ERR_SECURITY}")
 
 
 # ---------------------------------------------------------------- tanda tangan
@@ -256,19 +292,26 @@ class DingTalkNotifier:
             return StepLog(STEP, "dilewati", 0.0, catatan="kategori tidak dinotifikasi")
         if not self.config.configured:
             return StepLog(notice.step, "dilewati", 0.0, catatan="tidak dikonfigurasi")
-        body = json.dumps(render_markdown(notice, self.config.dashboard_url)).encode()
-        waited, error = 0.0, None
-        for attempt in range(2):  # kirim + satu kali coba ulang
+        url = self.config.dashboard_url
+        waited, note, error = self._deliver(render_action_card(notice, url))
+        if is_content_rejected(error):  # actionCard ditolak: markdown yang sama
+            extra, note, error = self._deliver(render_markdown(notice, url))
+            waited, note = waited + extra, f"{note} (markdown cadangan)"
+        status = "ok" if error is None else "gagal"
+        return StepLog(notice.step, status, time.monotonic() - start, jeda_429_detik=waited,
+                       catatan=note if error is None else f"gagal: {error}")  # fmt: skip
+
+    def _deliver(self, message: dict) -> tuple[float, str, str | None]:
+        """Kirim + satu kali coba ulang: (lama menunggu, catatan, error atau None)."""
+        body, waited, error = json.dumps(message).encode(), 0.0, None
+        for attempt in range(2):
             waited += self.limiter.acquire()
             error = self._attempt(body)
             if error is None:
-                note = "berhasil" if attempt == 0 else "berhasil setelah coba ulang"
-                return StepLog(notice.step, "ok", time.monotonic() - start, jeda_429_detik=waited,
-                               catatan=note)  # fmt: skip
+                return waited, "berhasil" if attempt == 0 else "berhasil setelah coba ulang", None
             if attempt == 0:
                 self.sleep(60.0 if error == f"errcode {ERR_TOO_FAST}" else self.retry_delay)
-        return StepLog(notice.step, "gagal", time.monotonic() - start, jeda_429_detik=waited,
-                       catatan=f"gagal: {error}")  # fmt: skip
+        return waited, "", error
 
     def _attempt(self, body: bytes) -> str | None:
         """Satu kiriman; None bila berhasil, selain itu kode error singkat."""

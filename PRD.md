@@ -30,12 +30,15 @@ Masuk:
   - Dikirim untuk Shortlist, Perlu ditinjau, Tidak lolos yang bertanda
     "gerbang di ambang batas", dan CV yang gagal diproses. Tidak lolos biasa
     tidak dikirim.
-  - Isi (bahasa HR, teks dari fungsi yang sama dengan dashboard): kategori dan
-    nama, lowongan dan skor, profil singkat, alasan kategori (1 kalimat), maks. 3
-    label "Perlu dikonfirmasi" (lalu "+N lainnya"; tanpa konfirmasi rutin), saran
-    tindakan, dan tautan detail di dashboard. Tidak memuat pertanyaan wawancara
-    (hanya di dashboard dan CSV). Tanpa email, telepon, alamat, maupun tautan
-    pribadi.
+  - Bentuk: actionCard dengan satu tombol "Buka di dashboard" ke halaman detail;
+    bila actionCard ditolak, markdown yang sama dengan tautan biasa.
+  - Isi (bahasa HR, dari data dan fungsi yang sama dengan dashboard): judul
+    "<Kategori> · <Nama> · Skor <49,9>", lowongan, profil 3 butir pendek
+    (pengalaman, posisi terakhir, pendidikan tertinggi), "Kenapa <kategori>" berupa
+    satu frasa pendek dari alasan kategori, maks. 3 butir "Perlu dikonfirmasi"
+    (lalu "+N lainnya"; tanpa konfirmasi rutin), dan saran tindakan (sama dengan
+    dashboard). Tidak memuat pertanyaan wawancara (hanya di dashboard dan CSV).
+    Tanpa email, telepon, alamat, maupun tautan pribadi.
   - Gagal diproses: maksimal 1 pesan per kandidat. Kuota LLM (429) bukan
     kegagalan: CV dikembalikan ke antrean dengan jeda sesuai Retry-After, dan baru
     dinotifikasi bila gagal permanen setelah `MAKS_PERCOBAAN` (bawaan 5) percobaan.

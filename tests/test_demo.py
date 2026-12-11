@@ -95,7 +95,7 @@ def test_html_csv_and_dingtalk_have_no_real_personal_or_company_data(demo_app) -
     assert "Kandidat 3" in index and "Kandidat #2" in index and "Kandidat 3" in exported
     assert "Perusahaan A" in detail and "Perusahaan B" in detail
     assert "disembunyikan dalam mode demo" in detail
-    assert recorder.bodies and all("Kandidat" in json.loads(b)["markdown"]["title"]
+    assert recorder.bodies and all("Kandidat" in json.loads(b)["actionCard"]["title"]
                                    for b in recorder.bodies)  # fmt: skip
     personal = repo.rows[1][PERSONAL_TABLE]  # database tidak diubah
     assert personal["nama"] == ["Rina Kartika"] and "rina@gmail.com" in personal["email"]

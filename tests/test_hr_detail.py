@@ -240,11 +240,11 @@ BORDER = "gerbang di ambang batas: gerbang pengalaman menjadi Perlu ditinjau bil
 EXP_OK = {"status": "Lolos", "alasan": "relevan 30 bulan"}
 EXP_FAIL = {"status": "Gugur", "alasan": "relevan 7 bulan, relevan + sebagian 20"}
 NOTICE_CASES = [
-    ("Shortlist", EXP_OK, [], 82.0, "Shortlist · Rina Rekaan", "mencapai batas Shortlist (70)."),
+    ("Shortlist", EXP_OK, [], 82.0, "Shortlist · Rina Rekaan", "(batas Shortlist 70)"),
     ("Perlu ditinjau", EXP_REVIEW, REVIEW_FLAGS, 64.0, "Perlu ditinjau · Rina Rekaan",
-     "sehingga perlu ditinjau HR."),
+     "kurang (14 dari 24 bulan)"),
     ("Tidak lolos", EXP_FAIL, [BORDER], 43.6, "Tidak lolos, perlu dicek · Rina Rekaan",
-     "di bawah syarat 24 bulan."),
+     "di bawah syarat 24 bulan"),
 ]  # fmt: skip
 
 
@@ -255,34 +255,84 @@ def notice_detail(category: str, exp: dict, flags: list[str], total: float) -> d
     return detail
 
 
-def test_notification_per_category_uses_dashboard_text() -> None:
+def test_notification_per_category_uses_dashboard_data() -> None:
     from app.worker import stored_notice
-    from screening.notify import render_markdown
+    from screening.notify import render_action_card
 
-    for category, exp, flags, total, title, reason_end in NOTICE_CASES:
+    for category, exp, flags, total, title, _ in NOTICE_CASES:
         detail = notice_detail(category, exp, flags, total)
         page = hr_detail.detail_extras(detail)
-        message = render_markdown(stored_notice(detail, demo=False), "http://d")["markdown"]
-        lines = [x for x in message["text"].split("\n") if x.strip()]
-        assert message["title"] == title and lines[0] == f"#### {title}"
-        assert len(lines) <= 8 and lines[1].startswith("Junior Architect · skor ")
-        assert "," in lines[1] and "." not in lines[1]  # format Indonesia
-        assert lines[2] == f"**Profil:** {page['profil']}"
-        kenapa = lines[3].removeprefix("**Kenapa:** ")
-        assert kenapa in page["alasan_hr"] and kenapa.endswith(reason_end)
-        assert lines[-2] == f"**Saran:** {' '.join(page['ringkasan']['tindakan'])}"
-        assert lines[-1] == "[Lihat detail di dashboard](http://d/kandidat/3)"
-        for term in ("gerbang", "sebagian", "ambang", "komponen", "poin", "#", "s.d.", "?"):
-            assert term not in "\n".join(lines[1:]).replace("#### ", ""), (category, term)
+        card = render_action_card(stored_notice(detail, demo=False), "http://d")["actionCard"]
+        blocks = card["text"].split("\n\n")
+        assert card["title"] == f"{title} · Skor {hr_detail.fmt_score(total)}"
+        assert blocks[0] == f"**{card['title']}**" and blocks[1] == "Junior Architect"
+        assert blocks[2].count("\n- ") <= 2 and blocks[2].startswith("- ")
+        assert blocks[3].startswith("**Kenapa ")
+        assert blocks[-1] == f"**Saran:** {' '.join(page['ringkasan']['tindakan'])}"
+        assert card["singleURL"] == "http://d/kandidat/3"
+        for term in ("gerbang", "relevan", "sebagian", "ambang", "komponen", "poin", "#",
+                     "s.d.", "?", "@"):  # fmt: skip
+            assert term not in card["text"].replace("**", ""), (category, term)
+
+
+def _numbers(text: str) -> set[str]:
+    import re
+
+    return set(re.findall(r"\d+(?:,\d+)?", text))
+
+
+def test_short_reason_facts_match_dashboard_reason() -> None:
+    for category, exp, flags, total, _, phrase_end in NOTICE_CASES:
+        detail = notice_detail(category, exp, flags, total)
+        f = hr_detail.Facts(detail, detail["kriteria"])
+        phrase = hr_detail.short_reason(f)
+        reason = hr_detail.category_reason(f)
+        assert "." not in phrase.replace(",", "") and len(phrase) <= 90
+        assert _numbers(phrase) <= _numbers(reason), (phrase, reason)
+        assert phrase.endswith(phrase_end), phrase
+    # syarat jurusan yang tidak tertulis
+    gates = {"jurusan": {"status": "Perlu ditinjau", "alasan": "jurusan tidak tertulis"},
+             "pengalaman": EXP_OK}  # fmt: skip
+    f = hr_detail.Facts(make_detail("Perlu ditinjau", gates, [], 60.0), CRITERIA)
+    assert hr_detail.short_reason(f) == "jurusan tidak tertulis di CV"
+    assert "Jurusan tidak tertulis di CV" in hr_detail.category_reason(f)
+
+
+def test_profile_points_one_or_two_numbers() -> None:
+    detail = notice_detail("Shortlist", EXP_OK, [], 82.0)
+    detail["ekstraksi"]["data"]["education"] = [
+        {"jenjang": "S1", "jurusan": "Arsitektur (Teknik)", "status": "masih_kuliah"}
+    ]
+    f = hr_detail.Facts(detail, CRITERIA)
+    assert hr_detail.profile_points(detail, f) == [
+        "8,9 tahun pengalaman arsitektur", "Posisi terakhir: Interior Designer",
+        "S1 Arsitektur, Teknik, masih kuliah"]  # fmt: skip
+    detail["skor"]["bulan"] = {"relevan": 14, "sebagian": 10, "total": 70}
+    f = hr_detail.Facts(detail, CRITERIA)
+    assert (
+        hr_detail.profile_points(detail, f)[0] == "5,8 tahun kerja, 2,0 tahun di bidang arsitektur"
+    )
+    assert "(Jan 2020" not in " ".join(hr_detail.profile_points(detail, f))  # tanpa periode
+
+
+def test_review_advice_depends_on_score() -> None:
+    gates = {"jurusan": MAJOR_OK, "pengalaman": EXP_REVIEW}
+    low = hr_detail.detail_extras(make_detail("Perlu ditinjau", gates, REVIEW_FLAGS, 60.0))
+    advice = low["ringkasan"]["tindakan"]
+    assert advice[-1] == "Tinjau hal yang perlu dikonfirmasi sebelum menghubungi kandidat."
+    assert not any("masih ragu" in a or "telepon" in a for a in advice)
+    high = hr_detail.detail_extras(make_detail("Perlu ditinjau", gates, REVIEW_FLAGS, 75.0))
+    assert high["ringkasan"]["tindakan"][0].startswith("Kandidat kuat. Jadwalkan telepon")
 
 
 def test_notification_in_demo_mode_hides_name_and_company() -> None:
     from app.worker import stored_notice
-    from screening.notify import render_markdown
+    from screening.notify import render_action_card
 
     detail = notice_detail("Perlu ditinjau", EXP_REVIEW, REVIEW_FLAGS, 64.0)
     detail["ekstraksi"]["data"]["experiences"][0]["jabatan"] = "Studio Rekaan Satu Staff"
-    message = render_markdown(stored_notice(detail, demo=True), "http://d")["markdown"]
-    text = message["title"] + message["text"]
-    assert message["title"] == "Perlu ditinjau · Kandidat 3"
+    detail["ekstraksi"]["data"]["experiences"][0]["selesai"] = "present"
+    card = render_action_card(stored_notice(detail, demo=True), "http://d")["actionCard"]
+    text = card["title"] + card["text"]
+    assert card["title"] == "Perlu ditinjau · Kandidat 3 · Skor 64,0"
     assert "Rina" not in text and "Rekaan" not in text and "Perusahaan A" in text

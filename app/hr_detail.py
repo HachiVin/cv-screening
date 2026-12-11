@@ -290,19 +290,55 @@ def category_reason(f: Facts) -> str:
     return " ".join(parts + [score_sentence(f)])
 
 
-def key_sentence(f: Facts) -> str:
-    """SATU kalimat dari alasan kategori yang paling menentukan (untuk notifikasi):
-    syarat wajib yang tidak terpenuhi/perlu ditinjau, selain itu posisi skor."""
+def deciding_gate(f: Facts) -> str | None:
+    """Syarat wajib yang paling menentukan kategori (gugur untuk Tidak lolos, perlu
+    ditinjau untuk Perlu ditinjau di bawah batas Shortlist); None = posisi skor."""
     gates, kind = f.skor["gerbang"], f.skor["kategori"]
-    by_status = {s: [n for n in GATE_SENTENCES if gates.get(n, {}).get("status") == s]
-                 for s in (FAIL, REVIEW)}  # fmt: skip
-    if kind == REJECT and by_status[FAIL]:
-        name = by_status[FAIL][0]
-        return GATE_SENTENCES[name](gates[name], f)
-    if kind == CAT_REVIEW and by_status[REVIEW] and f.skor["total"] < thresholds(f)[1]:
-        name = by_status[REVIEW][0]
-        return GATE_SENTENCES[name](gates[name], f)
-    return _score_position(f)
+    status = {REJECT: FAIL, CAT_REVIEW: REVIEW}.get(kind)
+    if kind == CAT_REVIEW and f.skor["total"] >= thresholds(f)[1]:
+        return None
+    return next((n for n in GATE_SENTENCES if gates.get(n, {}).get("status") == status), None)
+
+
+def _gate_phrase(name: str, f: Facts) -> str:
+    """Frasa pendek satu syarat wajib; angka sama dengan major/experience_sentence."""
+    gate, required = f.skor["gerbang"][name], fmt_num(f.required)
+    if name == "pengalaman" and gate["status"] == REVIEW:
+        state = "belum tertulis" if f.rel == 0 else "kurang"
+        return f"pengalaman konstruksi {state} ({f.rel} dari {required} bulan)"
+    if name == "pengalaman":
+        return f"pengalaman desain & konstruksi {f.rel} bulan, di bawah syarat {required} bulan"
+    if gate["status"] == REVIEW and "tidak tertulis" in (gate.get("alasan") or ""):
+        return "jurusan tidak tertulis di CV"
+    if gate["status"] == REVIEW:
+        return f"jurusan tidak terkait, diganti pengalaman konstruksi {f.rel} bulan"
+    major = _major(gate)
+    return f"jurusan tidak terkait ({major})" if major else "jurusan tidak terkait"
+
+
+def _score_phrase(f: Facts) -> str:
+    """Frasa pendek posisi skor; batas dan kasus sama dengan _score_position."""
+    skor, (low, high) = f.skor, thresholds(f)
+    total, kind = fmt_score(skor["total"]), skor["kategori"]
+    if kind == SHORTLIST:
+        return f"semua syarat wajib terpenuhi, skor {total} (batas Shortlist {fmt_num(high)})"
+    if kind == REJECT:
+        return f"skor {total} di bawah batas Tidak lolos ({fmt_num(low)})"
+    pending = _review_count(skor)
+    if pending and skor["total"] >= high:
+        return f"skor {total} tinggi, tetapi {pending} perlu ditinjau"
+    if skor["total"] < low + f.criteria.zona_ambang:
+        return f"skor {total} mendekati batas Tidak lolos ({fmt_num(low)})"
+    return (
+        f"skor {total} di antara batas Tidak lolos ({fmt_num(low)}) dan Shortlist ({fmt_num(high)})"
+    )
+
+
+def short_reason(f: Facts) -> str:
+    """ "Kenapa <kategori>" di notifikasi: SATU frasa pendek dari data yang sama dengan
+    alasan kategori di dashboard (category_reason)."""
+    name = deciding_gate(f)
+    return _gate_phrase(name, f) if name else _score_phrase(f)
 
 
 def gate_rows(f: Facts) -> list[dict]:
@@ -379,8 +415,8 @@ def actions(f: Facts, cards: list[dict]) -> list[str]:
                  "ambang": label_check}.get(kinds[0] if kinds else "", "")  # fmt: skip
         if f.skor["gerbang"].get("jurusan", {}).get("status") == REVIEW:
             first = first or "Cek jurusan di berkas CV asli."
-        lines = [first or "Tinjau hal yang perlu dikonfirmasi, lalu putuskan.",
-                 "Bila masih ragu, jadwalkan wawancara untuk konfirmasi."]  # fmt: skip
+        lines = [x for x in (first, "Tinjau hal yang perlu dikonfirmasi sebelum menghubungi "
+                             "kandidat.") if x]  # fmt: skip
     else:
         lines = [f"{label_check[:-1]}: bisa mengubah syarat pengalaman."] if label_check else []
         lines.append("Bila hasil sudah sesuai, pilih Tidak dilanjutkan.")
@@ -398,17 +434,46 @@ def _job_order(job: JobRef) -> tuple[str, str]:
     return end or "", job.mulai or ""
 
 
-def highest_education(education: list[dict]) -> str:
-    """'S1 Arsitektur (masih kuliah)': jenjang tertinggi yang tertulis."""
+def _education_parts(education: list[dict]) -> tuple[str, str]:
+    """(jenjang + jurusan, status singkat) pendidikan tertinggi yang tertulis."""
     ranked = sorted(education, key=lambda e: EDUCATION_RANK.get(
         (e.get("jenjang") or "").upper(), 0), reverse=True)  # fmt: skip
     if not ranked:
-        return ""
+        return "", ""
     top = ranked[0]
     major = inline_parens(top.get("jurusan"))  # "Arsitektur (Teknik)" -> "Arsitektur, Teknik"
     text = " ".join(x for x in (top.get("jenjang"), major) if x)
-    note = EDUCATION_NOTE.get(top.get("status") or "")
-    return f"{text} ({note})" if note and text else text
+    return text, EDUCATION_NOTE.get(top.get("status") or "", "") if text else ""
+
+
+def highest_education(education: list[dict]) -> str:
+    """'S1 Arsitektur (masih kuliah)': jenjang tertinggi yang tertulis."""
+    text, note = _education_parts(education)
+    return f"{text} ({note})" if note else text
+
+
+def _education_of(detail: dict) -> list[dict]:
+    return (detail["ekstraksi"].get("data") or {}).get("education") or []
+
+
+def last_job(f: Facts) -> JobRef | None:
+    """Posisi terakhir: yang masih berjalan dulu, lalu tanggal terbaru."""
+    dated = [j for j in f.jobs if j.mulai]
+    return max(dated, key=_job_order) if dated else None
+
+
+def profile_points(detail: dict, f: Facts) -> list[str]:
+    """Profil notifikasi, maks. 3 butir pendek, dari data yang sama dengan profile_line."""
+    total, design = fmt_score(f.skor["bulan"]["total"] / 12), fmt_score(f.design / 12)
+    points = [f"{total} tahun pengalaman arsitektur" if total == design
+              else f"{total} tahun kerja, {design} tahun di bidang arsitektur"]  # fmt: skip
+    job = last_job(f)
+    if job:
+        points.append(f"Posisi terakhir: {job_title(job.jabatan)}")
+    text, note = _education_parts(_education_of(detail))
+    if text:
+        points.append(f"{text}, {note}" if note else text)
+    return points
 
 
 def profile_line(detail: dict, f: Facts) -> str:
@@ -416,12 +481,11 @@ def profile_line(detail: dict, f: Facts) -> str:
     # angka sama dengan alasan kategori: total arsitektur = desain & konstruksi + desain saja
     parts = [f"Pengalaman kerja {fmt_score(f.skor['bulan']['total'] / 12)} tahun "
              f"(relevan arsitektur {fmt_score(f.design / 12)} tahun)"]  # fmt: skip
-    dated = [j for j in f.jobs if j.mulai]
-    if dated:
-        last = max(dated, key=_job_order)
+    last = last_job(f)
+    if last:
         parts.append(f"Posisi terakhir: {job_title(last.jabatan)} "
                      f"({period_text(last.mulai, last.selesai)})")  # fmt: skip
-    education = highest_education((detail["ekstraksi"].get("data") or {}).get("education") or [])
+    education = highest_education(_education_of(detail))
     if education:
         parts.append(f"Pendidikan: {education}")
     return " · ".join(parts)
@@ -433,12 +497,12 @@ def quick_summary(f: Facts, cards: list[dict]) -> dict:
 
 
 def notification_text(detail: dict) -> dict:
-    """Teks notifikasi DingTalk dari fungsi yang SAMA dengan halaman detail: profil,
-    satu kalimat alasan, label "Perlu dikonfirmasi" (semua; dipotong saat disusun), dan
-    saran tindakan. Tanpa pertanyaan wawancara."""
+    """Teks notifikasi DingTalk dari data dan fungsi yang SAMA dengan halaman detail:
+    profil (butir), satu frasa alasan, label "Perlu dikonfirmasi" (semua; dipotong saat
+    disusun), dan saran tindakan. Tanpa pertanyaan wawancara."""
     f = Facts(detail, detail["kriteria"])
     cards = confirm_cards(f.skor["tanda"], f)
-    return {"profil": profile_line(detail, f), "alasan": key_sentence(f),
+    return {"profil": profile_points(detail, f), "alasan": short_reason(f),
             "konfirmasi": [c["judul"] for c in cards],
             "saran": " ".join(actions(f, cards))}  # fmt: skip
 
