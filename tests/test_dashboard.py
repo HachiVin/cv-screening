@@ -158,7 +158,7 @@ def test_criteria_page_is_read_only(app_client) -> None:
     page = client.get("/kriteria")
     assert page.status_code == 200
     for text in ("Junior Architect", "SMK Teknik Gambar Bangunan", "status pernikahan", "45%",
-                 "skor &lt; 47.5", "Zona dekat ambang ±2.5"):  # fmt: skip
+                 "skor &lt; 47,5", "Skor mendekati batas (±2,5)"):  # fmt: skip
         assert text in page.text
     forms = re.findall(r"<form[^>]*>", page.text)
     assert all('action="/logout"' in f for f in forms)  # hanya logout di navbar
@@ -409,12 +409,12 @@ def test_criteria_page_header_cards_and_reasons(app_client) -> None:
     html = client.get("/kriteria").text
     vacancy = views.criteria_view(repo.list_vacancies()[0])
     assert f"Versi kriteria <code>{vacancy['versi']}</code>" in html and "Hanya baca" in html
-    order = ["Gerbang", "Bobot skor", "Kategori", "Tools", "Kompetensi",
+    order = ["Syarat wajib", "Bobot skor", "Kategori", "Tools", "Kompetensi",
              "Pendidikan dan bidang terkait", "Atribut yang tidak dinilai"]  # fmt: skip
     positions = [html.index(f"<h2>{h}</h2>") for h in order]
     assert positions == sorted(positions)
-    assert 'class="weight-bar w-45"' in html and "Aturan bukti" in html
-    assert "Zona dekat ambang ±2.5" in html
+    assert 'class="weight-bar w-45"' in html and "Cara menilai" in html
+    assert "Skor mendekati batas (±2,5)" in html
     for attribute, reason in vacancy["atribut"]:
         assert f"<td>{attribute}</td><td>{reason}</td>" in html
     assert all(reason != views.DEFAULT_REASON for _, reason in vacancy["atribut"])
@@ -490,3 +490,17 @@ def test_save_and_continue_redirects(app_client) -> None:
     assert response.status_code == 303 and response.headers["location"] == "/?selesai=1"
     html = client.get("/kandidat/1").text
     assert 'name="lanjut" value="1">Simpan &amp; lanjut ke kandidat berikutnya<' in html
+
+
+def test_criteria_audit_login_use_hr_text(app_client) -> None:
+    client, _ = app_client
+    criteria = client.get("/kriteria").text
+    visible = criteria.split('<details class="tech">')[0]
+    for technical in ("gerbang", "Gerbang", "relevan<", "sebagian", "zona", "PRD", "JSON"):
+        assert technical not in visible
+    assert '<details class="tech">' in criteria and "bulan efektif" in criteria
+    audit = client.get("/audit").text
+    assert "Per bahasa CV" in audit and "PRD" not in audit
+    assert re.search(r'<td class="num">\d+%</td>', audit) and not re.search(r"\d\.\d%", audit)
+    login = TestClient(client.app).get("/login").text
+    assert "Masuk untuk meninjau hasil seleksi CV." in login and 'class="page-center"' in login

@@ -377,7 +377,7 @@ ATTRIBUTE_REASONS = {
     "foto": "Membuka bias penampilan; tidak menunjukkan kemampuan kerja.",
     "nama kampus": "Menilai prestise institusi, bukan kemampuan; yang dinilai jurusan.",
 }
-DEFAULT_REASON = "Tidak berkaitan dengan kemampuan kerja (PRD 7)."
+DEFAULT_REASON = "Tidak berkaitan dengan kemampuan kerja."
 
 
 def criteria_view(vacancy: dict) -> dict:

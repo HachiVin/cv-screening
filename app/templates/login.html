@@ -1,10 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Login{% endblock %}
 {% block main %}
-<main class="page-narrow">
+<main class="page-center">
   <section class="card">
     <h1>Login HR</h1>
-    <p class="muted">Dashboard seleksi CV. Satu akun HR.</p>
+    <p class="muted">Masuk untuk meninjau hasil seleksi CV.</p>
     {% if error %}<p class="alert alert-error" role="alert">{{ error }}</p>{% endif %}
     <form method="post" action="/login" class="form-stack">
       <input type="hidden" name="csrf_token" value="{{ csrf_token }}">

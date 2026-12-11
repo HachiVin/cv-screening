@@ -125,8 +125,8 @@ def test_audit_page_explains_missing_sensitive_attributes(app_client) -> None:
     assert page.status_code == 200
     assert SMALL_SAMPLE_WARNING in page.text
     assert "jenis kelamin" in page.text and "tanpa persetujuan" in page.text
-    for text in ("Atribut yang sengaja tidak diaudit", "Per bahasa cv", "Per sumber",
-                 "Per format", "Kesepakatan sistem vs HR", "Sebaran tanda"):  # fmt: skip
+    for text in ("Atribut yang sengaja tidak diaudit", "Per bahasa CV", "Per sumber",
+                 "Per format", "Kesepakatan sistem vs HR", "Sebaran hal yang perlu dikonfirmasi"):  # fmt: skip
         assert text in page.text
     for column in ("Usia", "Agama", "Jenis kelamin</th>"):
         assert column not in page.text

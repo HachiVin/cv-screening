@@ -150,6 +150,9 @@ def criteria(request: Request):
 def audit(request: Request):
     """Audit: sebaran per bahasa/sumber/format, kesepakatan sistem vs HR, sebaran tanda."""
     view = audit_view(_repo(request).list_candidates())
+    hr_labels = {views.FLAG_LABELS[k]: hr.FILTER_LABELS.get(k, views.FLAG_LABELS[k])
+                 for k in views.FLAG_LABELS}  # fmt: skip
+    view["tanda"] = [{**t, "jenis": hr_labels.get(t["jenis"], t["jenis"])} for t in view["tanda"]]
     return templates.TemplateResponse(request, "audit.html", {**view, "demo": _demo(request)})
 
 

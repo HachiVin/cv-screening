@@ -4,7 +4,7 @@
 <div class="page-header">
   <div>
     <h1>Audit</h1>
-    <p class="muted">Sebaran hasil sistem per kelompok, kesepakatan dengan HR, dan sebaran tanda. Dihitung dari {{ n }} kandidat yang selesai diproses (kandidat gagal tidak dihitung).</p>
+    <p class="muted">Sebaran hasil sistem per kelompok, kesepakatan dengan HR, dan sebaran hal yang perlu dikonfirmasi. Dihitung dari {{ n }} kandidat yang selesai diproses (kandidat gagal tidak dihitung).</p>
   </div>
 </div>
 {% if peringatan_total %}<p class="alert alert-info" role="status">Total {{ n }} kandidat: {{ peringatan_total }} (minimal {{ min_sampel }} per kelompok).</p>{% endif %}
@@ -13,16 +13,16 @@
   <h2>Atribut yang sengaja tidak diaudit</h2>
   <p>Halaman ini tidak memuat usia, jenis kelamin, agama, status pernikahan, foto, maupun nama kampus.</p>
   <ul class="list">
-    <li>Sistem tidak mengumpulkan atribut itu dan tidak memakainya untuk menilai (PRD 7). Data yang tidak dibutuhkan tidak disimpan.</li>
+    <li>Sistem tidak mengumpulkan atribut itu dan tidak memakainya untuk menilai. Data yang tidak dibutuhkan tidak disimpan.</li>
     <li>Menebaknya dari nama, foto, atau tahun lulus berarti membuat data sensitif baru tentang kandidat tanpa persetujuan. Tebakan itu juga bisa salah, sehingga auditnya menyesatkan.</li>
-    <li>Kelompok di sini hanya atribut proses yang dicatat sistem sendiri: bahasa CV (dideteksi kode dari teks yang sudah disamarkan), sumber, dan format berkas. Ketiganya bisa memengaruhi hasil baca dan penilaian, tetapi tidak menyangkut diri kandidat.</li>
+    <li>Kelompok di sini hanya atribut proses yang dicatat sistem sendiri: bahasa CV (dideteksi otomatis dari isi CV), sumber, dan format berkas. Ketiganya bisa memengaruhi hasil baca dan penilaian, tetapi tidak menyangkut diri kandidat.</li>
     <li>Audit atribut sensitif hanya layak bila datanya diberikan kandidat secara sukarela, dengan persetujuan, dan diputuskan HR/legal.</li>
   </ul>
 </section>
 
 {% for label, groups in kelompok %}
 <section class="card card-flush">
-  <h2>Per {{ label | lower }}</h2>
+  <h2>Per {{ label[0] | lower }}{{ label[1:] }}</h2>
   <div class="table-wrap">
   <table class="table">
     <thead><tr><th scope="col">{{ label }}</th><th class="num" scope="col">Kandidat</th>{% for c in categories %}<th class="num" scope="col">{{ c }}</th>{% endfor %}<th class="num" scope="col">Rata-rata skor</th><th scope="col">Catatan</th></tr></thead>
@@ -30,8 +30,8 @@
     {% for g in groups %}
       <tr>
         <td>{{ g.grup }}</td><td class="num">{{ g.n }}</td>
-        {% for c in categories %}<td class="num">{{ '%.1f' | format(g.persen[c]) }}%</td>{% endfor %}
-        <td class="num">{{ '%.1f' | format(g.rata_skor) }}</td>
+        {% for c in categories %}<td class="num">{{ g.persen[c] | persen }}</td>{% endfor %}
+        <td class="num">{{ g.rata_skor | skor }}</td>
         <td>{% if g.peringatan %}<span class="tag">{{ g.peringatan }}</span>{% else %}-{% endif %}</td>
       </tr>
     {% else %}
@@ -49,7 +49,7 @@
   <p class="small muted">Dari kandidat yang sudah diputuskan HR (keputusan terakhir). Setuju = kategori akhir HR sama dengan kategori sistem; diubah = berbeda. Belum diputuskan: {{ s.belum_diputuskan }}.</p>
   {% if s.peringatan %}<p><span class="tag">{{ s.n }} keputusan: {{ s.peringatan }}</span></p>{% endif %}
   {% if s.n %}
-  <p>Setuju <strong>{{ s.setuju }}</strong> ({{ '%.1f' | format(s.persen_setuju) }}%), diubah <strong>{{ s.diubah }}</strong> ({{ '%.1f' | format(s.persen_diubah) }}%), dari {{ s.n }} keputusan.</p>
+  <p>Setuju <strong>{{ s.setuju }}</strong> ({{ s.persen_setuju | persen }}), diubah <strong>{{ s.diubah }}</strong> ({{ s.persen_diubah | persen }}), dari {{ s.n }} keputusan.</p>
   <div class="table-wrap">
   <table class="table">
     <thead><tr><th scope="col">Sistem ↓ / HR →</th>{% for c in categories %}<th class="num" scope="col">{{ c }}</th>{% endfor %}</tr></thead>
@@ -66,15 +66,15 @@
 </section>
 
 <section class="card card-flush">
-  <h2>Sebaran tanda</h2>
-  <p class="card-note small muted">Jumlah kandidat per jenis tanda; satu kandidat bisa punya beberapa jenis.</p>
+  <h2>Sebaran hal yang perlu dikonfirmasi</h2>
+  <p class="card-note small muted">Jumlah kandidat per jenis; satu kandidat bisa punya beberapa jenis.</p>
   <table class="table">
-    <thead><tr><th scope="col">Jenis tanda</th><th class="num" scope="col">Kandidat</th><th class="num" scope="col">% dari {{ n }}</th></tr></thead>
+    <thead><tr><th scope="col">Jenis</th><th class="num" scope="col">Kandidat</th><th class="num" scope="col">% dari {{ n }}</th></tr></thead>
     <tbody>
     {% for t in tanda %}
-      <tr><td>{{ t.jenis }}</td><td class="num">{{ t.kandidat }}</td><td class="num">{{ '%.1f' | format(t.persen) }}%</td></tr>
+      <tr><td>{{ t.jenis }}</td><td class="num">{{ t.kandidat }}</td><td class="num">{{ t.persen | persen }}</td></tr>
     {% else %}
-      <tr><td colspan="3" class="muted">Belum ada tanda.</td></tr>
+      <tr><td colspan="3" class="muted">Belum ada.</td></tr>
     {% endfor %}
     </tbody>
   </table>
