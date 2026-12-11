@@ -247,6 +247,40 @@ Aturan notifikasi (PRD 2):
   `data/samples/`, jadi uji ulang CV itu akan memanggil Groq lagi.
 - **Ekspor CSV:** http://127.0.0.1:8200/ekspor.csv. Berisi nama, tanpa kontak.
 
+## Persiapan hari presentasi
+
+Satu perintah mengembalikan database utama ke 5 CV contoh, dari cache, **tanpa
+Groq** dan **tanpa DingTalk**. Jalankan di host, dari folder project, dengan
+layanan Docker sudah hidup dan CV contoh beserta cache-nya ada di `data/samples/`:
+
+```bash
+.venv/Scripts/python -m screening.demo_reset              # app kembali ke mode .env
+.venv/Scripts/python -m screening.demo_reset --mode-demo  # app dalam mode demo anonim
+```
+
+Yang dilakukan:
+1. memeriksa PDF dan cache LLM CV Sample 1–5 ada; bila tidak, berhenti sebelum
+   mengubah apa pun;
+2. menghentikan app (tidak ada worker yang mengambil CV selama reset);
+3. backup data database utama ke `data/samples/_backup/demo_reset_<waktu>.sql`;
+4. mengosongkan kandidat (audit hapus tetap) dan inbox; berkas inbox dipindah ke
+   `data/samples/_backup/demo_reset_<waktu>_inbox/`, tidak dihapus;
+5. menjalankan app sementara dalam mode cache, DingTalk kosong, dan `GROQ_API_KEY`
+   palsu (cache yang tidak cocok membuat CV gagal, bukan memakai kuota Groq);
+6. mengirim CV Sample 1–5 lewat `/ingest` dan menunggu selesai;
+7. menjalankan app lagi dengan `.env`, atau dengan `DEMO_ANONIM=1` bila `--mode-demo`.
+
+`.env` tidak diubah. Mode demo dimatikan dengan `docker compose up -d app`.
+Mengembalikan isi database sebelum reset (bila perlu):
+`TRUNCATE kandidat RESTART IDENTITY CASCADE`, lalu
+`docker compose exec -T postgres psql -U cv -d cv_screening < data/samples/_backup/demo_reset_<waktu>.sql`.
+
+**Mode demo anonim** (`DEMO_ANONIM=1`): dashboard, CSV, dan DingTalk menampilkan
+"Kandidat N" (N dari nama berkas "CV Sample N", selain itu "Kandidat #<id>") dan
+"Perusahaan A, B, ..." per kandidat, termasuk di tanda, alasan, kutipan, dan
+pertanyaan wawancara; panel data pribadi disembunyikan. Data di database tidak
+diubah. Untuk screenshot dan presentasi.
+
 ## Menambah lowongan
 
 1. Tulis `criteria/<id_lowongan>.json` dengan struktur yang sama seperti
