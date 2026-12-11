@@ -288,6 +288,12 @@ Pertanyaan tidak mengubah skor atau kategori.
   LLM kandidat, dan berkas CV-nya di `data/inbox/<lowongan>/diproses` dan
   `gagal`. Yang tersisa hanya audit tanpa data pribadi: ID kandidat, lowongan,
   waktu, peninjau, alasan, jenis (manual/retensi).
+- Mode demo anonim (DEMO_ANONIM=1, bawaan 0), untuk presentasi: dashboard, CSV,
+  dan DingTalk menampilkan "Kandidat N" (N dari nama berkas "CV Sample N", selain
+  itu "Kandidat #<id>") dan "Perusahaan A, B, ..." per kandidat di semua teks;
+  sisa email/telepon/tautan/alamat di teks diganti penanda; panel data pribadi
+  disembunyikan ("disembunyikan dalam mode demo"). Hanya tampilan; data di
+  database tidak diubah.
 - Retensi: RETENSI_HARI di .env. Kosong = nonaktif (masa simpan diputuskan
   HR/legal; tidak ada angka bawaan). Bila diisi, kandidat yang diterima lebih
   dari N hari lalu dihapus dengan cara yang sama, lewat workflow n8n

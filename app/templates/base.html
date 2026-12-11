@@ -66,6 +66,7 @@
   <a href="/ekspor.csv">Ekspor CSV</a>
 </header>
 <main>
+{% if demo %}<p class="notice">Mode demo anonim: nama kandidat dan perusahaan diganti, data pribadi disembunyikan. Data di database tidak diubah.</p>{% endif %}
 {% block content %}{% endblock %}
 </main>
 </body>

@@ -169,6 +169,7 @@ class MemoryRepo:
             history = [d for d in self.decisions if d["kandidat_id"] == cid]
             out.append({
                 **cand, "nama": rows.get(PERSONAL_TABLE, {}).get("nama"),
+                "nama_file": rows.get(PERSONAL_TABLE, {}).get("nama_file"),
                 "total": skor.get("total"), "kategori": skor.get("kategori"),
                 "tanda": skor.get("tanda"), "gerbang": skor.get("gerbang"),
                 "alasan": skor.get("alasan"),

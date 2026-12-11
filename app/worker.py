@@ -19,6 +19,7 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
+from app.demo import DemoMask, anonymize_notice
 from app.inbox import InboxFileError, move_file
 from app.views import display_name
 from screening.db import Job
@@ -183,10 +184,25 @@ def _succeed(
     names = {k.id: k.nama for k in ctx.criteria.kompetensi}
     values = {c.id: c.nilai for c in result.assessment.competencies}
     questions = top_questions(suggest_questions(score.flags, jobs, names, values))
-    notifications.submit(job.kandidat_id, success_notice(
+    notice = success_notice(
         job.kandidat_id, display_name(result.masked.found.names), ctx.criteria.lowongan,
         score.total, score.category, score.flags, score.reasons, questions,
-    ))  # fmt: skip
+    )  # fmt: skip
+    if state.demo:
+        notice = anonymize_notice(notice, _demo_mask(job, result))
+    notifications.submit(job.kandidat_id, notice)
+
+
+def _demo_mask(job: Job, result: PipelineResult | None = None) -> DemoMask:
+    """Pengganti mode demo dari hasil pipeline (sebelum/tanpa membaca database)."""
+    if result is None:
+        return DemoMask.build(job.kandidat_id, job.nama_file, {}, [])
+    found = result.masked.found
+    personal = {"nama": found.names, "email": found.emails, "telepon": found.phones,
+                "tanggal_lahir": found.birth_dates, "alamat": found.addresses,
+                "link": found.links}  # fmt: skip
+    experiences = [e.model_dump() for e in result.extraction.data.experiences]
+    return DemoMask.build(job.kandidat_id, job.nama_file, personal, experiences)
 
 
 def _fail(
@@ -200,6 +216,8 @@ def _fail(
     state.repo.save_failure(job.kandidat_id, error, [*steps, *moved])
     reason = failure_reason(error) or INTERNAL_REASON
     notice = failure_notice(job.kandidat_id, job.nama_file, vacancy, reason)
+    if state.demo:
+        notice = anonymize_notice(notice, _demo_mask(job))
     notifications.submit(job.kandidat_id, notice)
 
 

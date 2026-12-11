@@ -47,6 +47,7 @@ class AppSettings:
     groq_tpm: int = DEFAULT_GROQ_TPM  # GROQ_TPM: token per menit (pengatur laju bersama)
     groq_rpm: int = DEFAULT_GROQ_RPM  # GROQ_RPM: permintaan per menit
     max_attempts: int = DEFAULT_MAX_ATTEMPTS  # MAKS_PERCOBAAN: 429 sebelum gagal permanen
+    demo_anonymous: bool = False  # DEMO_ANONIM=1: tampilan tanpa nama/perusahaan (app/demo.py)
 
 
 def _require(*names: str) -> None:
@@ -80,7 +81,16 @@ def load_app_settings() -> AppSettings:
         groq_tpm=parse_positive_int("GROQ_TPM", DEFAULT_GROQ_TPM),
         groq_rpm=parse_positive_int("GROQ_RPM", DEFAULT_GROQ_RPM),
         max_attempts=parse_positive_int("MAKS_PERCOBAAN", DEFAULT_MAX_ATTEMPTS),
+        demo_anonymous=parse_flag("DEMO_ANONIM"),
     )
+
+
+def parse_flag(name: str) -> bool:
+    """Saklar 0/1 dari variabel lingkungan; kosong = 0."""
+    value = os.getenv(name, "").strip()
+    if value not in ("", "0", "1"):
+        raise RuntimeError(f"{name} harus 0 atau 1")
+    return value == "1"
 
 
 def parse_positive_int(name: str, default: int) -> int:

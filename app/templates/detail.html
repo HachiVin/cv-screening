@@ -24,6 +24,9 @@
 <div class="grid2">
   <section class="card">
     <h2>Data pribadi (hanya untuk HR)</h2>
+    {% if demo %}
+    <p class="muted">Data pribadi disembunyikan dalam mode demo.</p>
+    {% else %}
     <dl>
       <dt>Nama</dt><dd>{{ (pribadi.nama or ['-']) | map('nama') | join(', ') }}</dd>
       <dt>Email</dt><dd>{{ (pribadi.email or ['-']) | join(', ') }}</dd>
@@ -32,6 +35,7 @@
       <dt>Tautan</dt><dd>{{ (pribadi.link or ['-']) | join(', ') }}</dd>
     </dl>
     <p class="info" style="margin-top:12px">Data ini tidak pernah dikirim ke LLM. Tanggal lahir tidak ditampilkan karena usia tidak dinilai.</p>
+    {% endif %}
   </section>
 
   <section class="card">

@@ -141,6 +141,7 @@ Isi `.env` sendiri. File ini ada di `.gitignore` dan tidak boleh di-commit.
 | `WORKER_COUNT` | Jumlah worker antrean (bawaan 1; kuota Groq gratis kecil) |
 | `GROQ_TPM`, `GROQ_RPM` | Pengatur laju bersama semua worker (bawaan 8000 token dan 30 permintaan per menit, batas free tier `openai/gpt-oss-20b`; sumber di PRD 3) |
 | `MAKS_PERCOBAAN` | Berapa kali CV dikembalikan ke antrean karena 429 sebelum gagal permanen (bawaan 5) |
+| `DEMO_ANONIM` | `1` = mode demo anonim untuk presentasi (lihat "Mode demo"); bawaan `0` |
 
 ### 2. Jalankan layanan
 

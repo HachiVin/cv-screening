@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from app import views
+from app import demo, views
 from app.audit import audit_view
 from app.auth import require_same_origin
 from screening.db import RUNNING
@@ -34,14 +34,21 @@ def _repo(request: Request):
     return request.app.state.deps.repo
 
 
+def _demo(request: Request) -> bool:
+    return request.app.state.deps.demo
+
+
 @router.get("/", response_class=HTMLResponse)
 def index(request: Request, kategori: str = "", tanda: str = "", urut: str = "skor_turun",
           dihapus: str = ""):  # fmt: skip
     """Daftar kandidat dengan filter kategori/tanda dan urutan skor."""
-    done, other = views.candidate_rows(_repo(request).list_candidates(), kategori, tanda, urut)
+    rows = _repo(request).list_candidates()
+    if _demo(request):
+        rows = [demo.anonymize_list_row(r) for r in rows]
+    done, other = views.candidate_rows(rows, kategori, tanda, urut)
     return templates.TemplateResponse(request, "index.html", {
         "kandidat": done, "lainnya": other, "kategori": kategori, "tanda": tanda, "urut": urut,
-        "dihapus": dihapus if dihapus.isdigit() else "",
+        "dihapus": dihapus if dihapus.isdigit() else "", "demo": _demo(request),
     })  # fmt: skip
 
 
@@ -96,6 +103,8 @@ def _render_detail(request: Request, kandidat_id: int, errors: list[str] | None 
         raise HTTPException(404, "kandidat tidak ditemukan")
     context = {**views.detail_view(detail_data), "errors": errors or [], "form": form or {},
                "hapus_errors": hapus_errors or [], "hapus_form": hapus_form or {}}  # fmt: skip
+    if _demo(request):
+        context = demo.anonymize_detail(context, detail_data)
     return templates.TemplateResponse(request, "detail.html", context, status_code=status_code)
 
 
@@ -120,10 +129,11 @@ def export(request: Request) -> Response:
     """CSV hasil screening termasuk keputusan HR (nama saja, tanpa kontak)."""
     repo = _repo(request)
     rows = repo.list_candidates()
-    questions = {
-        r["id"]: views.interview_questions(repo.get_candidate(r["id"]) or {})
-        for r in rows if r["status"] == "selesai"
-    }  # fmt: skip
+    details = {r["id"]: repo.get_candidate(r["id"]) or {} for r in rows
+               if r["status"] == "selesai"}  # fmt: skip
+    questions = {cid: views.interview_questions(d) for cid, d in details.items()}
+    if _demo(request):
+        rows, questions = demo.anonymize_export(rows, questions, details)
     body = views.export_csv(rows, questions)
     return Response(
         "﻿" + body,  # BOM supaya Excel membaca UTF-8

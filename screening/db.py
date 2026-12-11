@@ -418,7 +418,7 @@ class PostgresRepository:
 
 _LIST_SQL = """
 SELECT k.id, k.lowongan_id, k.sumber, k.diterima_pada, k.status, k.error, k.bahasa_cv,
-       e.layout, p.nama, s.total, s.kategori, s.tanda, s.gerbang, s.alasan,
+       e.layout, p.nama, p.nama_file, s.total, s.kategori, s.tanda, s.gerbang, s.alasan,
        row_to_json(d) AS keputusan, a.percobaan, a.tersedia_pada, a.worker
 FROM kandidat k
 LEFT JOIN pribadi.data_pribadi p ON p.kandidat_id = k.id

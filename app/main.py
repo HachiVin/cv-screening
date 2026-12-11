@@ -63,6 +63,7 @@ class AppState:
     ocr: OcrFn | None = None  # OCR Tesseract untuk halaman PDF tanpa teks
     worker_count: int = 0  # 0 = tanpa thread worker (test memproses antrean sendiri)
     max_attempts: int = 5  # 429 berturut-turut sebelum CV gagal permanen
+    demo: bool = False  # DEMO_ANONIM: dashboard, CSV, dan DingTalk tanpa nama asli
 
     @property
     def file_locations(self) -> FileLocations:
@@ -142,7 +143,7 @@ def _production_state() -> AppState:
         settings.llm_cache_dir, settings.inbox_dir, settings.dashboard_user,
         settings.dashboard_password, DingTalkNotifier(dingtalk),
         retention_days=settings.retention_days, ocr=ocr, worker_count=settings.worker_count,
-        max_attempts=settings.max_attempts,
+        max_attempts=settings.max_attempts, demo=settings.demo_anonymous,
     )  # fmt: skip
 
 
