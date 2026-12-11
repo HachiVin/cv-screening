@@ -396,3 +396,20 @@ def test_education_rows_without_institution() -> None:
         {"jenjang": "S1", "jurusan": "Arsitektur", "tahun": "2018 – 2022", "status": "Lulus"},
         {"jenjang": "-", "jurusan": "-", "tahun": "-", "status": "Tidak diketahui"},
     ]
+
+
+def test_criteria_page_header_cards_and_reasons(app_client) -> None:
+    client, repo = app_client
+    html = client.get("/kriteria").text
+    vacancy = views.criteria_view(repo.list_vacancies()[0])
+    assert f"Versi kriteria <code>{vacancy['versi']}</code>" in html and "Hanya baca" in html
+    order = ["Gerbang", "Bobot skor", "Kategori", "Tools", "Kompetensi",
+             "Pendidikan dan bidang terkait", "Atribut yang tidak dinilai"]  # fmt: skip
+    positions = [html.index(f"<h2>{h}</h2>") for h in order]
+    assert positions == sorted(positions)
+    assert 'class="weight-bar w-45"' in html and "Aturan bukti" in html
+    assert "Zona dekat ambang ±2.5" in html
+    for attribute, reason in vacancy["atribut"]:
+        assert f"<td>{attribute}</td><td>{reason}</td>" in html
+    assert all(reason != views.DEFAULT_REASON for _, reason in vacancy["atribut"])
+    assert "style=" not in html

@@ -1,64 +1,127 @@
 {% extends "base.html" %}
+{% from "_ui.html" import status, empty %}
 {% block title %}Kriteria{% endblock %}
 {% block content %}
-<h1>Kriteria lowongan</h1>
-<p class="sub">Hanya baca. Kriteria diubah lewat file <code>criteria/*.json</code>, lalu dimuat ulang saat app dijalankan ulang.</p>
-
-{% for l in lowongan %}{% set k = l.kriteria %}
-<section class="card">
-  <h2>{{ k.lowongan }} <span class="small muted">({{ l.id }}, diperbarui {{ to_wib(l.diperbarui) }} WIB)</span></h2>
-
-  <div class="grid2">
-    <div>
-      <h2>Gerbang</h2>
-      <table>
-        <tr><td>Pengalaman: Lolos</td><td>bulan <code>relevan</code> ≥ {{ '%g' | format(k.gerbang.pengalaman.lolos_min_bulan_relevan) }}</td></tr>
-        <tr><td>Pengalaman: Perlu ditinjau</td><td><code>relevan</code> + <code>sebagian</code> ≥ {{ '%g' | format(k.gerbang.pengalaman.tinjau_min_bulan_relevan_plus_sebagian) }} bulan</td></tr>
-        <tr><td>Pengalaman: Gugur</td><td>di bawah itu</td></tr>
-        <tr><td>Jurusan</td><td>sesuai atau bidang terkait → Lolos; tidak tertulis → Perlu ditinjau; tidak terkait → Gugur, kecuali <code>relevan</code> ≥ {{ '%g' | format(k.gerbang.kompensasi_jurusan.min_bulan_relevan) }} bulan → Perlu ditinjau</td></tr>
-      </table>
-
-      <h2 style="margin-top:16px">Kategori</h2>
-      <table>
-        <tr><td>Shortlist</td><td>semua gerbang Lolos dan skor ≥ {{ '%g' | format(k.kategori.shortlist_min_skor) }}</td></tr>
-        <tr><td>Tidak lolos</td><td>ada gerbang Gugur, atau skor &lt; {{ '%g' | format(k.kategori.tidak_lolos_di_bawah_skor - k.zona_ambang) }}</td></tr>
-        <tr><td>Perlu ditinjau</td><td>selain itu</td></tr>
-      </table>
-      {% if k.zona_ambang %}
-      <p class="small muted">Zona dekat ambang ±{{ '%g' | format(k.zona_ambang) }} (variasi skor antar-run yang terukur):
-        skor {{ '%g' | format(k.kategori.tidak_lolos_di_bawah_skor - k.zona_ambang) }} sampai &lt; {{ '%g' | format(k.kategori.tidak_lolos_di_bawah_skor) }} tanpa gerbang Gugur → Perlu ditinjau dengan tanda;
-        {{ '%g' | format(k.kategori.shortlist_min_skor - k.zona_ambang) }} sampai &lt; {{ '%g' | format(k.kategori.shortlist_min_skor) }} (semua gerbang Lolos) dan
-        {{ '%g' | format(k.kategori.shortlist_min_skor) }} sampai {{ '%g' | format(k.kategori.shortlist_min_skor + k.zona_ambang) }} → kategori tetap, diberi tanda.</p>
-      {% endif %}
-    </div>
-    <div>
-      <h2>Bobot skor</h2>
-      <table>
-        {% for name, w in k.bobot.items() %}<tr><td>{{ name | capitalize }}</td><td class="num">{{ '%g' | format(w) }}%</td></tr>{% endfor %}
-      </table>
-      <p class="small muted">Pengalaman penuh pada {{ '%g' | format(k.pengalaman.bulan_untuk_nilai_penuh) }} bulan efektif; bulan <code>sebagian</code> dihitung × {{ '%g' | format(k.pengalaman.faktor_sebagian) }}.</p>
-
-      <h2 style="margin-top:16px">Tools</h2>
-      <table>{% for name, t in k.tools.items() %}<tr><td>{{ name }}</td><td class="num">{{ '%g' | format(t.bobot) }}</td></tr>{% endfor %}</table>
-    </div>
+{% for l in lowongan %}{% set k = l.kriteria %}{% set gate = k.gerbang %}
+{% set reject_below = k.kategori.tidak_lolos_di_bawah_skor %}{% set shortlist_min = k.kategori.shortlist_min_skor %}
+<div class="page-header">
+  <div>
+    <h1>{{ k.lowongan }}</h1>
+    <p class="muted">Versi kriteria <code>{{ l.versi }}</code> · versi penilaian {{ versi_penilaian }} · diperbarui {{ to_wib(l.diperbarui) }} WIB · ID <code>{{ l.id }}</code></p>
   </div>
+  <span class="tag">Hanya baca</span>
+</div>
+<p class="alert alert-info">Kriteria diubah lewat file <code>criteria/{{ l.id }}.json</code>, lalu dimuat ulang saat app dijalankan ulang. Versi kriteria adalah sidik isi file: berubah bila isinya berubah.</p>
 
-  <h2 style="margin-top:16px">Pendidikan</h2>
-  <dl>
+<section class="card card-flush">
+  <h2>Gerbang</h2>
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th scope="col">Gerbang</th><th scope="col">{{ status('Lolos') }}</th><th scope="col">{{ status('Perlu ditinjau') }}</th><th scope="col">{{ status('Gugur') }}</th></tr></thead>
+    <tbody>
+      <tr>
+        <td>Pengalaman</td>
+        <td>bulan <code>relevan</code> ≥ {{ '%g' | format(gate.pengalaman.lolos_min_bulan_relevan) }}</td>
+        <td><code>relevan</code> + <code>sebagian</code> ≥ {{ '%g' | format(gate.pengalaman.tinjau_min_bulan_relevan_plus_sebagian) }} bulan</td>
+        <td>di bawah itu</td>
+      </tr>
+      <tr>
+        <td>Jurusan</td>
+        <td>sesuai, atau bidang terkait</td>
+        <td>jurusan tidak tertulis; atau tidak terkait tetapi <code>relevan</code> ≥ {{ '%g' | format(gate.kompensasi_jurusan.min_bulan_relevan) }} bulan</td>
+        <td>tidak terkait dan <code>relevan</code> &lt; {{ '%g' | format(gate.kompensasi_jurusan.min_bulan_relevan) }} bulan</td>
+      </tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<section class="card">
+  <h2>Bobot skor</h2>
+  {% for w in l.bobot %}
+  <div class="weight-row">
+    <span>{{ w.nama }}</span>
+    <span class="weight-track" aria-hidden="true"><span class="weight-bar {{ w.kelas }}"></span></span>
+    <span class="num">{{ '%g' | format(w.bobot) }}%</span>
+  </div>
+  {% endfor %}
+  <p class="small muted">Total 100. Pengalaman penuh pada {{ '%g' | format(k.pengalaman.bulan_untuk_nilai_penuh) }} bulan efektif; bulan <code>sebagian</code> dihitung × {{ '%g' | format(k.pengalaman.faktor_sebagian) }}.</p>
+</section>
+
+<section class="card card-flush">
+  <h2>Kategori</h2>
+  <table class="table">
+    <thead><tr><th scope="col">Kategori</th><th scope="col">Syarat</th></tr></thead>
+    <tbody>
+      <tr><td>{{ status('Shortlist') }}</td><td>semua gerbang Lolos dan skor ≥ {{ '%g' | format(shortlist_min) }}</td></tr>
+      <tr><td>{{ status('Perlu ditinjau') }}</td><td>selain Shortlist dan Tidak lolos</td></tr>
+      <tr><td>{{ status('Tidak lolos') }}</td><td>ada gerbang Gugur, atau skor &lt; {{ '%g' | format(reject_below - k.zona_ambang) }}</td></tr>
+    </tbody>
+  </table>
+  {% if k.zona_ambang %}
+  <div class="card-note">
+    <h3>Zona dekat ambang ±{{ '%g' | format(k.zona_ambang) }}</h3>
+    <p class="small">Lebar zona = variasi skor antar-run yang terukur.</p>
+    <ul class="list small">
+      <li>Skor {{ '%g' | format(reject_below - k.zona_ambang) }} sampai &lt; {{ '%g' | format(reject_below) }} tanpa gerbang Gugur → Perlu ditinjau, diberi tanda.</li>
+      <li>Skor {{ '%g' | format(shortlist_min - k.zona_ambang) }} sampai &lt; {{ '%g' | format(shortlist_min) }} (semua gerbang Lolos) → kategori tetap, diberi tanda.</li>
+      <li>Skor {{ '%g' | format(shortlist_min) }} sampai {{ '%g' | format(shortlist_min + k.zona_ambang) }} → kategori tetap, diberi tanda.</li>
+    </ul>
+  </div>
+  {% endif %}
+</section>
+
+<section class="card card-flush">
+  <h2>Tools</h2>
+  <table class="table">
+    <thead><tr><th scope="col">Tool</th><th class="num" scope="col">Bobot</th></tr></thead>
+    <tbody>
+    {% for name, t in k.tools.items() %}<tr><td>{{ name }}</td><td class="num">{{ '%g' | format(t.bobot) }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  <div class="card-note">
+    <h3>Aturan bukti</h3>
+    <ul class="list small">
+      <li>Dipakai di pengalaman kerja atau proyek: {{ '%g' | format(k.tools_faktor_bukti.pengalaman * 100) }}% bobot.</li>
+      <li>Hanya di daftar skill: {{ '%g' | format(k.tools_faktor_bukti.skill * 100) }}% bobot.</li>
+      <li>Tidak disebut: 0.</li>
+    </ul>
+    {% if k.tools_lain_alias %}<p class="small muted">Tools lain ({{ k.tools_lain_alias.keys() | join(', ') }}) hanya diseragamkan namanya; tidak menambah skor.</p>{% endif %}
+  </div>
+</section>
+
+<section class="card">
+  <h2>Kompetensi</h2>
+  <ul class="list">{% for c in k.kompetensi %}<li>{{ c.nama }}</li>{% endfor %}</ul>
+  <h3>Rubrik</h3>
+  <dl class="facts">
+    {% for score, text in k.rubrik.items() %}<dt class="num">{{ score }}</dt><dd>{{ text }}</dd>{% endfor %}
+  </dl>
+</section>
+
+<section class="card">
+  <h2>Pendidikan dan bidang terkait</h2>
+  <dl class="facts">
     <dt>Sesuai penuh ({{ '%g' | format(k.jurusan.sesuai_penuh.skor) }})</dt><dd>{{ k.jurusan.sesuai_penuh.kata_kunci | join(', ') }}</dd>
     <dt>Bidang terkait ({{ '%g' | format(k.jurusan.terkait.skor) }})</dt><dd>{{ k.bidang_terkait or (k.jurusan.terkait.kata_kunci | join(', ')) }}<br><span class="small muted">Kata kunci: {{ k.jurusan.terkait.kata_kunci | join(', ') }}</span></dd>
-    <dt>Lainnya</dt><dd>{{ '%g' | format(k.jurusan.lainnya_skor) }}</dd>
+    <dt>Lainnya ({{ '%g' | format(k.jurusan.lainnya_skor) }})</dt><dd>jurusan lain</dd>
   </dl>
+</section>
 
-  <h2 style="margin-top:16px">Kompetensi (nilai 0/1/2)</h2>
-  <ul class="flags">{% for c in k.kompetensi %}<li>{{ c.nama }}</li>{% endfor %}</ul>
-
-  <h2 style="margin-top:16px">Atribut yang tidak dinilai</h2>
-  {% if k.atribut_tidak_dinilai %}<ul class="flags">{% for a in k.atribut_tidak_dinilai %}<li>{{ a }}</li>{% endfor %}</ul>
-  {% else %}<p class="muted">Belum tercantum di kriteria.</p>{% endif %}
-  <p class="small muted">Soft skill dan ketersediaan bergabung tidak dinilai dari CV; menjadi tanda konfirmasi wawancara: {{ k.tanda.soft_skill_konfirmasi | join(', ') }}.</p>
+<section class="card card-flush">
+  <h2>Atribut yang tidak dinilai</h2>
+  {% if l.atribut %}
+  <table class="table">
+    <thead><tr><th scope="col">Atribut</th><th scope="col">Alasan</th></tr></thead>
+    <tbody>
+    {% for name, reason in l.atribut %}<tr><td>{{ name }}</td><td>{{ reason }}</td></tr>{% endfor %}
+    </tbody>
+  </table>
+  {% else %}<p class="card-note muted">Belum tercantum di kriteria.</p>{% endif %}
+  <p class="card-note small muted">Soft skill dan ketersediaan bergabung tidak dinilai dari CV; menjadi tanda konfirmasi wawancara: {{ k.tanda.soft_skill_konfirmasi | join(', ') }}.</p>
 </section>
 {% else %}
-<p class="muted">Belum ada lowongan.</p>
+<h1>Kriteria</h1>
+<section class="card">{{ empty('Belum ada lowongan.', 'Tambahkan file JSON di folder criteria/, lalu jalankan ulang app.') }}</section>
 {% endfor %}
 {% endblock %}

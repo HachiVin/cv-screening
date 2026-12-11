@@ -8,7 +8,9 @@ kecuali bulan per pekerjaan yang dihitung ulang oleh kode dengan aturan yang sam
 from __future__ import annotations
 
 import csv
+import hashlib
 import io
+import json
 import re
 from datetime import UTC, date, datetime, timedelta, timezone
 
@@ -338,3 +340,37 @@ def export_csv(rows: list[dict], questions: dict[int, list[str]] | None = None,
             "pertanyaan_wawancara": " | ".join((questions or {}).get(row["id"], [])),
         })  # fmt: skip
     return buffer.getvalue()
+
+
+# ---------------------------------------------------------------- kriteria
+
+# Alasan per atribut yang tidak dinilai (daftarnya dari kriteria / PRD 7; di sini
+# hanya penjelasan untuk HR, daftar tidak berubah).
+ATTRIBUTE_REASONS = {
+    "usia/tanggal lahir": "Tidak menunjukkan kemampuan kerja; berisiko diskriminasi usia.",
+    "jenis kelamin": "Atribut pribadi yang dilindungi; tidak berkaitan dengan pekerjaan.",
+    "agama": "Atribut pribadi yang dilindungi; tidak berkaitan dengan pekerjaan.",
+    "status pernikahan": "Atribut pribadi; tidak berkaitan dengan kemampuan kerja.",
+    "foto": "Membuka bias penampilan; tidak menunjukkan kemampuan kerja.",
+    "nama kampus": "Menilai prestise institusi, bukan kemampuan; yang dinilai jurusan.",
+}
+DEFAULT_REASON = "Tidak berkaitan dengan kemampuan kerja (PRD 7)."
+
+
+def criteria_view(vacancy: dict) -> dict:
+    """Data halaman kriteria: sidik isi kriteria sebagai versi, bobot untuk batang."""
+    criteria = vacancy["kriteria"]
+    canonical = json.dumps(criteria.model_dump(mode="json"), sort_keys=True, ensure_ascii=False)
+    weights = [
+        {"nama": COMPONENT_NAMES.get(k, k.capitalize()), "bobot": w,
+         "kelas": f"w-{int(round(w / 5) * 5)}"}  # batang dibulatkan ke 5%; angka tetap persis
+        for k, w in criteria.bobot.items()
+    ]  # fmt: skip
+    return {
+        **vacancy,
+        "versi": hashlib.sha256(canonical.encode("utf-8")).hexdigest()[:8],
+        "bobot": weights,
+        "atribut": [
+            (a, ATTRIBUTE_REASONS.get(a, DEFAULT_REASON)) for a in criteria.atribut_tidak_dinilai
+        ],  # fmt: skip
+    }

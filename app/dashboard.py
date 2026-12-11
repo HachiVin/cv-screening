@@ -19,6 +19,7 @@ from app.audit import audit_view
 from app.auth import require_csrf, require_same_origin
 from screening.db import RUNNING
 from screening.deletion import delete_candidate_data
+from screening.scoring import SCORING_VERSION
 
 router = APIRouter()
 templates = Jinja2Templates(directory=Path(__file__).parent / "templates")
@@ -117,9 +118,10 @@ def _render_detail(request: Request, kandidat_id: int, errors: list[str] | None 
 @router.get("/kriteria", response_class=HTMLResponse)
 def criteria(request: Request):
     """Kriteria lowongan dari tabel lowongan. Hanya baca: diubah lewat file JSON."""
-    return templates.TemplateResponse(
-        request, "kriteria.html", {"lowongan": _repo(request).list_vacancies()}
-    )
+    vacancies = [views.criteria_view(v) for v in _repo(request).list_vacancies()]
+    return templates.TemplateResponse(request, "kriteria.html", {
+        "lowongan": vacancies, "versi_penilaian": SCORING_VERSION, "demo": _demo(request),
+    })  # fmt: skip
 
 
 @router.get("/audit", response_class=HTMLResponse)
