@@ -145,7 +145,9 @@ def test_questions_do_not_repeat_explanation_and_use_hr_format() -> None:
 def test_firmer_actions_by_score_and_category() -> None:
     gates = {"jurusan": MAJOR_OK, "pengalaman": EXP_REVIEW}
     weaker = hr_detail.detail_extras(make_detail("Perlu ditinjau", gates, REVIEW_FLAGS, 64.0))
-    assert weaker["ringkasan"]["tindakan"][0] == "Tinjau pengalaman konstruksi sebelum memutuskan."
+    assert weaker["ringkasan"]["tindakan"] == [  # dua kalimat "Tinjau" digabung
+        "Tinjau pengalaman konstruksi dan hal lain yang perlu dikonfirmasi sebelum "
+        "menghubungi kandidat."]  # fmt: skip
     edge = hr_detail.detail_extras(make_detail("Perlu ditinjau", gates, REVIEW_FLAGS, 70.0))
     assert edge["ringkasan"]["tindakan"][0].startswith("Kandidat kuat.")
     exp_fail = {"status": "Gugur", "alasan": "relevan 3 + sebagian 0 bulan, di bawah ambang"}
@@ -262,16 +264,20 @@ def test_notification_per_category_uses_dashboard_data() -> None:
     for category, exp, flags, total, title, _ in NOTICE_CASES:
         detail = notice_detail(category, exp, flags, total)
         page = hr_detail.detail_extras(detail)
+        f = hr_detail.Facts(detail, CRITERIA)
         card = render_action_card(stored_notice(detail, demo=False), "http://d")["actionCard"]
-        blocks = card["text"].split("\n\n")
-        assert card["title"] == f"{title} · Skor {hr_detail.fmt_score(total)}"
-        assert blocks[0] == f"**{card['title']}**" and blocks[1] == "Junior Architect"
-        assert blocks[2].count("\n- ") <= 2 and blocks[2].startswith("- ")
-        assert blocks[3].startswith("**Kenapa ")
-        assert blocks[-1] == f"**Saran:** {' '.join(page['ringkasan']['tindakan'])}"
+        head, items = card["text"].split("\n\n")
+        assert card["title"] == title.replace(" · ", ": ") and head == f"**{card['title']}**"
+        assert f"- **Skor:** {hr_detail.fmt_score(total)}" in items
+        assert f"- **Alasan utama:** {hr_detail.short_reason(f)}" in items
+        for card_ in page["konfirmasi"][:3]:
+            assert f"  - {card_['judul']}" in items
+            if card_.get("pertanyaan"):
+                assert card_["pertanyaan"] in items  # teks sama dengan dashboard
+        assert items.endswith(f"- **Saran:** {' '.join(page['ringkasan']['tindakan'])}")
         assert card["singleURL"] == "http://d/kandidat/3"
         for term in ("gerbang", "relevan", "sebagian", "ambang", "komponen", "poin", "#",
-                     "s.d.", "?", "@"):  # fmt: skip
+                     "s.d.", "@"):  # fmt: skip
             assert term not in card["text"].replace("**", ""), (category, term)
 
 
@@ -319,7 +325,8 @@ def test_review_advice_depends_on_score() -> None:
     gates = {"jurusan": MAJOR_OK, "pengalaman": EXP_REVIEW}
     low = hr_detail.detail_extras(make_detail("Perlu ditinjau", gates, REVIEW_FLAGS, 60.0))
     advice = low["ringkasan"]["tindakan"]
-    assert advice[-1] == "Tinjau hal yang perlu dikonfirmasi sebelum menghubungi kandidat."
+    assert advice == ["Tinjau pengalaman konstruksi dan hal lain yang perlu dikonfirmasi "
+                      "sebelum menghubungi kandidat."]  # fmt: skip
     assert not any("masih ragu" in a or "telepon" in a for a in advice)
     high = hr_detail.detail_extras(make_detail("Perlu ditinjau", gates, REVIEW_FLAGS, 75.0))
     assert high["ringkasan"]["tindakan"][0].startswith("Kandidat kuat. Jadwalkan telepon")
@@ -334,5 +341,6 @@ def test_notification_in_demo_mode_hides_name_and_company() -> None:
     detail["ekstraksi"]["data"]["experiences"][0]["selesai"] = "present"
     card = render_action_card(stored_notice(detail, demo=True), "http://d")["actionCard"]
     text = card["title"] + card["text"]
-    assert card["title"] == "Perlu ditinjau · Kandidat 3 · Skor 64,0"
+    assert card["title"] == "Perlu ditinjau: Kandidat 3"
+    assert "- **Nama:** Kandidat 3" in card["text"] and "Pertanyaan wawancara" in card["text"]
     assert "Rina" not in text and "Rekaan" not in text and "Perusahaan A" in text

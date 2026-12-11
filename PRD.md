@@ -33,12 +33,11 @@ Masuk:
   - Bentuk: actionCard dengan satu tombol "Buka di dashboard" ke halaman detail;
     bila actionCard ditolak, markdown yang sama dengan tautan biasa.
   - Isi (bahasa HR, dari data dan fungsi yang sama dengan dashboard): judul
-    "<Kategori> · <Nama> · Skor <49,9>", lowongan, profil 3 butir pendek
-    (pengalaman, posisi terakhir, pendidikan tertinggi), "Kenapa <kategori>" berupa
-    satu frasa pendek dari alasan kategori, maks. 3 butir "Perlu dikonfirmasi"
-    (lalu "+N lainnya"; tanpa konfirmasi rutin), dan saran tindakan (sama dengan
-    dashboard). Tidak memuat pertanyaan wawancara (hanya di dashboard dan CSV).
-    Tanpa email, telepon, alamat, maupun tautan pribadi.
+    "<Kategori>: <Nama>", lalu butir Nama, Lowongan, Kategori, Skor (49,9), Perlu
+    dikonfirmasi (maks. 3 label, lalu "+N lainnya"; tanpa konfirmasi rutin),
+    Alasan utama (satu frasa pendek dari alasan kategori), maks. 3 pertanyaan
+    wawancara yang disarankan (teks sama dengan dashboard, 5.4), dan Saran
+    (sama dengan dashboard). Tanpa email, telepon, alamat, maupun tautan pribadi.
   - Gagal diproses: maksimal 1 pesan per kandidat. Kuota LLM (429) bukan
     kegagalan: CV dikembalikan ke antrean dengan jeda sesuai Retry-After, dan baru
     dinotifikasi bila gagal permanen setelah `MAKS_PERCOBAAN` (bawaan 5) percobaan.
@@ -247,8 +246,9 @@ maks. 2 kompetensi bernilai terendah), klaim tidak sesuai, tanggal proyek di lua
 kutipan tidak ditemukan, status pendidikan, perkiraan lulus sudah lewat, periode
 hanya tahun, dan
 ketersediaan bergabung. Pertanyaan tampil di halaman detail dan kolom CSV
-`pertanyaan_wawancara`. Notifikasi DingTalk tidak memuat pertanyaan wawancara;
-pertanyaan hanya tampil di dashboard dan CSV.
+`pertanyaan_wawancara`. Notifikasi DingTalk memuat maksimal 3 pertanyaan, dengan
+teks yang sama dengan halaman detail (urutan kartu "Perlu dikonfirmasi"), tanpa
+konfirmasi rutin.
 Pertanyaan tidak mengubah skor atau kategori.
 
 ## 6. Aturan perhitungan

@@ -166,5 +166,6 @@ def anonymize_notice(notice: Notice | None, mask: DemoMask) -> Notice | None:
         return None
     return replace(
         notice, nama=mask.label, alasan=mask.text(notice.alasan), profil=mask.apply(notice.profil),
-        konfirmasi=mask.apply(notice.konfirmasi), saran=mask.text(notice.saran),
+        konfirmasi=mask.apply(notice.konfirmasi),
+        pertanyaan=mask.apply(notice.pertanyaan), saran=mask.text(notice.saran),
     )  # fmt: skip

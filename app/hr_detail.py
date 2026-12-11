@@ -415,12 +415,24 @@ def actions(f: Facts, cards: list[dict]) -> list[str]:
                  "ambang": label_check}.get(kinds[0] if kinds else "", "")  # fmt: skip
         if f.skor["gerbang"].get("jurusan", {}).get("status") == REVIEW:
             first = first or "Cek jurusan di berkas CV asli."
-        lines = [x for x in (first, "Tinjau hal yang perlu dikonfirmasi sebelum menghubungi "
-                             "kandidat.") if x]  # fmt: skip
+        lines = [_merge_review(first)]
     else:
         lines = [f"{label_check[:-1]}: bisa mengubah syarat pengalaman."] if label_check else []
         lines.append("Bila hasil sudah sesuai, pilih Tidak dilanjutkan.")
     return lines[:3]
+
+
+REVIEW_ADVICE = "hal yang perlu dikonfirmasi sebelum menghubungi kandidat."
+
+
+def _merge_review(first: str) -> str:
+    """Satu kalimat "Tinjau ..." (dua kalimat berawalan "Tinjau" digabung)."""
+    if first.startswith("Tinjau ") and first.endswith(" sebelum memutuskan."):
+        return (
+            f"{first.removesuffix(' sebelum memutuskan.')} dan hal lain yang perlu "
+            "dikonfirmasi sebelum menghubungi kandidat."
+        )
+    return " ".join(x for x in (first, f"Tinjau {REVIEW_ADVICE}") if x)
 
 
 EDUCATION_RANK = {"S3": 8, "S2": 7, "S1": 6, "D4": 6, "D3": 5, "D2": 4, "D1": 3,
@@ -504,6 +516,7 @@ def notification_text(detail: dict) -> dict:
     cards = confirm_cards(f.skor["tanda"], f)
     return {"profil": profile_points(detail, f), "alasan": short_reason(f),
             "konfirmasi": [c["judul"] for c in cards],
+            "pertanyaan": [c["pertanyaan"] for c in cards if c.get("pertanyaan")],
             "saran": " ".join(actions(f, cards))}  # fmt: skip
 
 

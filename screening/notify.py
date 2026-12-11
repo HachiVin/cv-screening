@@ -6,12 +6,13 @@ Notifikasi gagal maksimal 1 per kandidat (langkah `notifikasi_gagal` berstatus o
 untuk 429 baru dikirim bila CV gagal permanen setelah MAKS_PERCOBAAN (diputuskan
 worker di app/worker.py, bukan n8n).
 
-Bentuk pesan: actionCard (judul tebal "<Kategori> · <Nama> · Skor 49,9", lowongan,
-profil 3 butir, "Kenapa <kategori>" satu frasa, maks. 3 butir "Perlu dikonfirmasi"
-lalu "+N lainnya", saran, dan tombol "Buka di dashboard"). Bila DingTalk menolak
+Bentuk pesan: actionCard, judul tebal "<Kategori>: <Nama>", lalu butir Nama, Lowongan,
+Kategori, Skor (49,9), Perlu dikonfirmasi (maks. 3, "+N lainnya"), Alasan utama (satu
+frasa), Pertanyaan wawancara yang disarankan (maks. 3, teks dashboard), Saran, dan
+tombol "Buka di dashboard". Bila DingTalk menolak
 actionCard, dikirim markdown yang sama dengan tautan biasa. Teks HR dibuat dari data
 dan fungsi yang sama dengan dashboard (app/hr_detail.notification_text); modul ini
-hanya menyusunnya. Tidak ada pertanyaan wawancara, email, telepon, alamat, atau tautan
+hanya menyusunnya. Tidak ada email, telepon, alamat, atau tautan
 pribadi; sisa pola kontak di teks dibersihkan sekali lagi sebelum dikirim.
 
 URL webhook dan secret tidak pernah dicetak atau ditulis ke log/jejak langkah:
@@ -83,6 +84,7 @@ class Notice:
     alasan: str  # frasa alasan kategori; untuk CV gagal: kenapa gagal
     profil: list[str] = field(default_factory=list)  # maks. 3 butir
     konfirmasi: list[str] = field(default_factory=list)  # label "Perlu dikonfirmasi"
+    pertanyaan: list[str] = field(default_factory=list)  # teks dashboard; maks. 3 dikirim
     saran: str = ""
     perlu_dicek: bool = False  # Tidak lolos bertanda gerbang di ambang batas
     gagal: bool = False  # True: CV gagal diproses
@@ -113,7 +115,8 @@ def success_notice(
     return Notice(
         kandidat_id, nama, lowongan, category, score_total, hr.get("alasan", ""),
         profil=list(hr.get("profil", [])), konfirmasi=list(hr.get("konfirmasi", [])),
-        saran=hr.get("saran", ""), perlu_dicek=category == REJECT,
+        saran=hr.get("saran", ""), pertanyaan=list(hr.get("pertanyaan", []))[:MAX_LABELS],
+        perlu_dicek=category == REJECT,
     )  # fmt: skip
 
 
@@ -136,21 +139,15 @@ def scrub_contacts(text: str) -> str:
 
 
 def message_title(notice: Notice) -> str:
-    """Judul: "<Kategori> · <Nama> · Skor 49,9". Tidak lolos yang dikirim selalu bertanda
-    gerbang di ambang batas, jadi ditulis "Tidak lolos, perlu dicek"."""
-    if notice.gagal:
-        return f"{FAILED} · {notice.nama}"
+    """Judul: "<Kategori>: <Nama>". Tidak lolos yang dikirim selalu bertanda gerbang di
+    ambang batas, jadi ditulis "Tidak lolos, perlu dicek"."""
     kind = "Tidak lolos, perlu dicek" if notice.perlu_dicek else notice.kategori
-    return f"{kind} · {notice.nama} · Skor {score_text(notice.skor)}"
+    return f"{kind}: {notice.nama}"
 
 
 def score_text(value: float | None) -> str:
     """Skor format Indonesia, 1 desimal dengan koma (49,9)."""
     return "-" if value is None else f"{value:.1f}".replace(".", ",")
-
-
-def bullets(items: list[str]) -> str:
-    return "\n".join(f"- {x}" for x in items)
 
 
 def labels_list(labels: list[str]) -> list[str]:
@@ -159,22 +156,27 @@ def labels_list(labels: list[str]) -> list[str]:
     return labels[:MAX_LABELS] + ([f"+{rest} lainnya"] if rest > 0 else [])
 
 
-def why_label(notice: Notice) -> str:
-    """ "Kenapa Shortlist", "Kenapa perlu ditinjau", "Kenapa tidak lolos"."""
-    return notice.kategori if notice.kategori == SHORTLIST else notice.kategori.lower()
+def _sub(items: list[str], numbered: bool = False) -> str:
+    return "".join(f"\n  {f'{i}.' if numbered else '-'} {x}" for i, x in enumerate(items, 1))
 
 
 def message_blocks(notice: Notice) -> list[str]:
-    """Blok isi pesan (dipisah baris kosong), tanpa tautan/tombol."""
-    blocks = [f"**{message_title(notice)}**"]
+    """Judul tebal lalu butir-butir (struktur lama, bahasa HR), tanpa tombol."""
+    who = "Berkas" if notice.gagal else "Nama"
+    items = [f"**{who}:** {notice.nama}", f"**Lowongan:** {notice.lowongan}",
+             f"**Kategori:** {notice.kategori}"]  # fmt: skip
     if notice.gagal:
-        blocks += [notice.lowongan, f"**Kenapa gagal:** {notice.alasan}"]
+        items.append(f"**Alasan utama:** {notice.alasan}")
     else:
-        blocks += [notice.lowongan, bullets(notice.profil),
-                   f"**Kenapa {why_label(notice)}:** {notice.alasan}"]  # fmt: skip
-        if notice.konfirmasi:
-            blocks.append("**Perlu dikonfirmasi:**\n" + bullets(labels_list(notice.konfirmasi)))
-    return blocks + ([f"**Saran:** {notice.saran}"] if notice.saran else [])
+        items.append(f"**Skor:** {score_text(notice.skor)}")
+        labels = labels_list(notice.konfirmasi) or ["tidak ada"]
+        items += [f"**Perlu dikonfirmasi:**{_sub(labels)}", f"**Alasan utama:** {notice.alasan}"]
+        if notice.pertanyaan:
+            items.append("**Pertanyaan wawancara yang disarankan:**"
+                         + _sub(notice.pertanyaan[:MAX_LABELS], numbered=True))  # fmt: skip
+    if notice.saran:
+        items.append(f"**Saran:** {notice.saran}")
+    return [f"**{message_title(notice)}**", "\n".join(f"- {x}" for x in items)]
 
 
 def detail_link(notice: Notice, dashboard_url: str) -> str:
