@@ -133,7 +133,7 @@ def test_decision_is_saved_without_changing_system_score(app_client) -> None:
     after = repo.list_candidates()[0]
     assert (after["total"], after["kategori"]) == (before["total"], before["kategori"])
     html = client.get("/kandidat/1").text
-    assert "Portofolio kuat" in html and "Diubah: Shortlist" in html
+    assert "Portofolio kuat" in html and "Ubah kategori</strong> → Shortlist" in html
 
 
 def test_csv_has_decision_and_name_but_no_contacts(app_client) -> None:
@@ -305,7 +305,7 @@ def test_password_compared_in_constant_time() -> None:
 def test_detail_and_csv_show_interview_questions(app_client) -> None:
     client, _ = app_client
     html = client.get("/kandidat/1").text
-    assert "Pertanyaan wawancara yang disarankan" in html
+    assert "<h2>Pertanyaan wawancara</h2>" in html
     assert "Kapan Anda bisa mulai bergabung" in html  # template ketersediaan (semua kandidat)
     rows = list(csv.DictReader(io.StringIO(client.get("/ekspor.csv").text.lstrip("﻿"))))
     assert "Kapan Anda bisa mulai bergabung" in rows[0]["pertanyaan_wawancara"]
@@ -353,3 +353,46 @@ def test_search_and_filtered_export(app_client) -> None:
     assert "Rina" in client.get("/ekspor.csv?cari=rina").text
     other = next(c for c in views.CATEGORIES if c not in client.get("/ekspor.csv").text)
     assert len(client.get(f"/ekspor.csv?kategori={other}").text.strip().splitlines()) == 1
+
+
+def test_detail_layout_order_and_danger_zone(app_client) -> None:
+    client, _ = app_client
+    html = client.get("/kandidat/1").text
+    assert '<ol class="breadcrumb">' in html and 'href="/">Kembali ke daftar<' in html
+    assert 'href="#keputusan">Beri keputusan<' in html
+    main = html.split('class="col-main"')[1].split('class="col-side"')[0]
+    side = html.split('class="col-side"')[1].split('id="keputusan"')[0]
+    order = ["Alasan kategori", "Tanda", "Pertanyaan wawancara", "Pengalaman kerja",
+             "Kompetensi", "Tools", "Pendidikan"]  # fmt: skip
+    positions = [main.index(f"<h2>{h}</h2>") for h in order]
+    assert positions == sorted(positions)
+    side_order = ["Gerbang", "Rincian skor", "Data pribadi", "Riwayat keputusan HR"]
+    side_positions = [side.index(f"<h2>{h}</h2>") for h in side_order]
+    assert side_positions == sorted(side_positions)
+    danger = html.split('<details class="danger-zone" id="hapus"')[1]
+    assert danger.startswith(" >") and 'name="konfirmasi_id"' in danger  # tertutup
+    assert html.index('id="keputusan"') < html.index('class="danger-zone"')
+    assert "style=" not in html and "<script>" not in html
+    for field in ("keputusan-pilih", "kategori_baru", "oleh", "alasan", "konfirmasi_id",
+                  "hapus-oleh", "hapus-alasan"):  # fmt: skip
+        assert f'for="{field}"' in html and f'id="{field}"' in html
+
+
+def test_detail_danger_zone_open_on_error(app_client) -> None:
+    client, _ = app_client
+    body = {"konfirmasi_id": "9", "oleh": "Rani", "alasan": "permintaan kandidat"}
+    html = client.post("/kandidat/1/hapus", data=body).text
+    assert '<details class="danger-zone" id="hapus" open>' in html
+
+
+def test_education_rows_without_institution() -> None:
+    rows = views.education_rows({"education": [
+        {"jenjang": "S1", "jurusan": "Arsitektur", "institusi": "Institut Rekaan",
+         "tahun_mulai": 2018, "tahun_selesai": 2022, "status": "lulus"},
+        {"jenjang": None, "jurusan": None, "institusi": None, "tahun_mulai": None,
+         "tahun_selesai": None, "status": "tidak_diketahui"},
+    ]})  # fmt: skip
+    assert rows == [
+        {"jenjang": "S1", "jurusan": "Arsitektur", "tahun": "2018 – 2022", "status": "Lulus"},
+        {"jenjang": "-", "jurusan": "-", "tahun": "-", "status": "Tidak diketahui"},
+    ]

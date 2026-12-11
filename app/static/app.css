@@ -291,3 +291,5 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .weight-bar.w-80 { width: 80%; } .weight-bar.w-85 { width: 85%; } .weight-bar.w-90 { width: 90%; } .weight-bar.w-95 { width: 95%; }
 .weight-bar.w-100 { width: 100%; }
 .tag { display: inline-block; padding: 2px var(--s2); border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); font-size: 0.929rem; white-space: nowrap; }
+[hidden] { display: none !important; }
+.col-main, .col-side { min-width: 0; }

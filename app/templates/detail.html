@@ -1,215 +1,283 @@
 {% extends "base.html" %}
-{% block title %}Kandidat #{{ kandidat.id }}{% endblock %}
-{% macro badge(text) %}<span class="badge b-{{ (text or 'netral') | replace(' ', '-') }}">{{ text or '-' }}</span>{% endmacro %}
+{% from "_ui.html" import status, empty, csrf with context %}
+{% block title %}{{ nama or ('Kandidat #' ~ kandidat.id) }}{% endblock %}
 {% block content %}
-<p class="small"><a href="/">&larr; Daftar kandidat</a></p>
+<nav aria-label="Breadcrumb">
+  <ol class="breadcrumb">
+    <li><a href="/">Kandidat</a></li>
+    <li aria-current="page">{{ nama or ('Kandidat #' ~ kandidat.id) }}</li>
+  </ol>
+</nav>
 
 {% if not skor %}
+<div class="page-header">
   <h1>Kandidat #{{ kandidat.id }}</h1>
-  <section class="card">
-    <p>Status: {{ badge(kandidat.status) }}</p>
-    <p class="small">{{ kandidat.error or 'Belum ada hasil.' }}</p>
-  </section>
+  <a class="btn btn-secondary" href="/">Kembali ke daftar</a>
+</div>
+<section class="card">
+  <dl class="facts">
+    <dt>Status</dt><dd>{{ status(kandidat.status) }}</dd>
+    <dt>Keterangan</dt><dd>{{ kandidat.error or 'Belum ada hasil.' }}</dd>
+  </dl>
+</section>
 {% else %}
-<div class="headline">
-  <h1>{{ nama }}</h1>
-  <span class="muted">ID kandidat {{ kandidat.id }} · {{ kandidat.sumber }} · masuk {{ to_wib(kandidat.diterima_pada) }} WIB</span>
+
+<section class="card candidate-summary" aria-label="Ringkasan kandidat">
+  <div class="who">
+    <h1>{{ nama }}</h1>
+    <p class="muted">ID kandidat {{ kandidat.id }} · {{ kandidat.sumber }} · masuk {{ to_wib(kandidat.diterima_pada) }} WIB</p>
+  </div>
+  <div class="score-block">
+    <span class="label">Skor</span>
+    <span class="score-big">{{ '%.1f' | format(skor.total) }}</span>
+  </div>
+  <div class="score-block">
+    <span class="label">Kategori sistem</span>
+    <span>{{ status(skor.kategori) }}</span>
+  </div>
+  <div class="score-block">
+    <span class="label">Keputusan HR</span>
+    <span>{% if kategori_akhir %}{{ status(kategori_akhir) }} <span class="small muted">{{ keputusan_teks.split(':')[0] }}</span>{% else %}<span class="muted">Belum ditinjau</span>{% endif %}</span>
+  </div>
+  <div class="btn-row">
+    <a class="btn btn-primary" href="#keputusan">Beri keputusan</a>
+    <a class="btn btn-secondary" href="/">Kembali ke daftar</a>
+  </div>
+</section>
+
+<div class="layout-detail">
+  <div class="col-main">
+    <section class="card">
+      <h2>Alasan kategori</h2>
+      <ul class="list">{% for a in skor.alasan %}<li>{{ a }}</li>{% endfor %}</ul>
+    </section>
+
+    <section class="card">
+      <h2>Tanda</h2>
+      {% if tanda %}
+      <ul class="flag-list">
+        {% for text, kind in tanda %}<li><span>{{ text }}</span><span class="tag">{{ kind }}</span></li>{% endfor %}
+      </ul>
+      {% else %}<p class="muted">Tidak ada tanda.</p>{% endif %}
+      <p class="small muted">Tanda tidak mengubah skor (PRD 5.4).</p>
+    </section>
+
+    <section class="card" id="pertanyaan">
+      <h2>Pertanyaan wawancara</h2>
+      {% if pertanyaan %}
+      <ol class="list">{% for q in pertanyaan %}<li>{{ q }}</li>{% endfor %}</ol>
+      {% else %}<p class="muted">Tidak ada.</p>{% endif %}
+      <p class="small muted">Dibuat dari template per jenis tanda, tanpa LLM. Tidak mengubah skor atau kategori.</p>
+    </section>
+
+    <section class="card card-flush">
+      <h2>Pengalaman kerja</h2>
+      <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th class="num" scope="col">#</th><th scope="col">Jabatan</th><th scope="col">Periode</th><th class="num" scope="col">Bulan</th><th scope="col">Relevansi</th><th scope="col">Alasan dan kutipan</th><th class="num" scope="col">Kemiripan*</th></tr></thead>
+        <tbody>
+        {% for j in pekerjaan %}
+          <tr>
+            <td class="num">{{ j.index }}</td>
+            <td>{{ j.jabatan }}{% if j.perusahaan %}<br><span class="small muted">{{ j.perusahaan }}</span>{% endif %}</td>
+            <td class="small">{{ j.periode }}{% if j.jenis %}<br><span class="muted">{{ j.jenis | replace('_', ' ') }}</span>{% endif %}</td>
+            <td class="num">{{ j.bulan }}</td>
+            <td><span class="tag">{{ j.label or '-' }}</span></td>
+            <td class="small">{{ j.alasan or '-' }}
+              {% if j.kutipan %}<br>{% if j.kutipan_ok %}<span class="quote">“{{ j.kutipan }}”</span>{% else %}<span class="quote-rejected">Kutipan tidak ditemukan di CV: <s>“{{ j.kutipan }}”</s></span>{% endif %}{% endif %}
+            </td>
+            <td class="num small">{% if j.kemiripan %}{{ '%.3f' | format(j.kemiripan.gabungan) }}{% else %}-{% endif %}</td>
+          </tr>
+        {% else %}
+          <tr><td colspan="7" class="muted">Tidak ada pengalaman kerja yang terbaca.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <p class="card-note small muted">Bulan: relevan {{ skor.bulan.relevan }}, sebagian {{ skor.bulan.sebagian }}, tidak {{ skor.bulan.tidak }}, total {{ skor.bulan.total }} (tumpang tindih {{ skor.bulan.overlap }}, tidak pasti {{ skor.bulan.uncertain }}); efektif {{ '%g' | format(skor.bulan.efektif) }}. * Kemiripan embedding (multilingual-e5-small) informasi saja: pada uji 5 CV nilainya menumpuk di 0,80–0,87 dan tidak membedakan label, jadi tidak dipakai untuk tanda maupun skor (PRD 6.2).</p>
+    </section>
+
+    <section class="card card-flush">
+      <h2>Kompetensi</h2>
+      <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th scope="col">Kompetensi</th><th class="num" scope="col">Nilai</th><th scope="col">Alasan</th><th scope="col">Kutipan</th></tr></thead>
+        <tbody>
+        {% for c in kompetensi %}
+          <tr>
+            <td>{{ c.nama }}</td>
+            <td class="num total">{{ c.nilai }}{% if c.dibatalkan %} <span class="small muted">(LLM: {{ c.nilai_llm }})</span>{% endif %}</td>
+            <td class="small">{{ c.alasan }}</td>
+            <td class="small">
+              {% if c.dibatalkan %}<span class="quote-rejected">Ditolak pemeriksaan: kutipan tidak ada di CV, nilai menjadi 0. <s>“{{ c.kutipan }}”</s></span>
+              {% elif c.kutipan %}<span class="quote">“{{ c.kutipan }}”</span>{% if c.kutipan_ulang == 'berhasil' %} <span class="muted">(disalin ulang: kutipan pertama tidak ada di CV)</span>{% endif %}{% else %}<span class="muted">-</span>{% endif %}
+              {% if c.dibatalkan and c.kutipan_ulang == 'gagal' %}<br><span class="muted">Sudah dicoba ulang sekali, tetap tidak ditemukan.</span>{% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <p class="card-note small muted">Rubrik: {% for k, v in kriteria.rubrik.items() %}{{ k }} = {{ v }}{{ '; ' if not loop.last }}{% endfor %}.</p>
+    </section>
+
+    <section class="card card-flush">
+      <h2>Tools</h2>
+      {% if tools %}
+      <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th scope="col">Tool</th><th class="num" scope="col">Bobot</th><th scope="col">Bukti</th><th class="num" scope="col">Nilai</th></tr></thead>
+        <tbody>
+        {% for t in tools %}
+          <tr><td>{{ t.nama }}</td><td class="num">{{ '%g' | format(t.bobot) }}</td><td>{{ t.bukti }}</td><td class="num">{{ '%g' | format(t.nilai) }}</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <p class="card-note small muted">Dihitung kode dari teks CV tersamar: 100% bila dipakai di pengalaman kerja atau proyek, 50% bila hanya di daftar skill, 0 bila tidak disebut.</p>
+      {% else %}<p class="card-note muted">Bukti per tool belum tersedia (versi penilaian v1).</p>{% endif %}
+    </section>
+
+    <section class="card card-flush">
+      <h2>Pendidikan</h2>
+      <div class="table-wrap">
+      <table class="table">
+        <thead><tr><th scope="col">Jenjang</th><th scope="col">Jurusan</th><th class="num" scope="col">Tahun</th><th scope="col">Status</th></tr></thead>
+        <tbody>
+        {% for e in pendidikan %}
+          <tr><td>{{ e.jenjang }}</td><td>{{ e.jurusan }}</td><td class="num">{{ e.tahun }}</td><td>{{ e.status }}</td></tr>
+        {% else %}
+          <tr><td colspan="4" class="muted">Tidak ada pendidikan yang terbaca.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      <p class="card-note small muted">Nama institusi tidak ditampilkan karena nama kampus tidak dinilai (PRD 7).</p>
+    </section>
+  </div>
+
+  <aside class="col-side">
+    <section class="card">
+      <h2>Gerbang</h2>
+      <ul class="flag-list">
+        {% for name, g in skor.gerbang.items() %}
+        <li><span><strong>{{ name | capitalize }}</strong><br><span class="small muted">{{ g.alasan }}</span></span>{{ status(g.status) }}</li>
+        {% endfor %}
+      </ul>
+    </section>
+
+    <section class="card card-flush">
+      <h2>Rincian skor</h2>
+      <table class="table table-compact">
+        <thead><tr><th scope="col">Komponen</th><th class="num" scope="col">Bobot</th><th class="num" scope="col">Nilai</th><th class="num" scope="col">Kontribusi</th></tr></thead>
+        <tbody>
+        {% for c in komponen %}
+          <tr><td>{{ c.nama }}</td><td class="num">{{ '%g' | format(c.bobot) }}%</td><td class="num">{{ '%.1f' | format(c.nilai) }}</td><td class="num">{{ '%.2f' | format(c.kontribusi) }}</td></tr>
+        {% endfor %}
+          <tr><td class="total">Total</td><td></td><td></td><td class="num total">{{ '%.1f' | format(skor.total) }}</td></tr>
+        </tbody>
+      </table>
+      <p class="card-note small muted">Nilai 0–100 per komponen. Dihitung per {{ skor.tanggal_proses }}, versi penilaian {{ skor.versi_penilaian or 'v1' }}.</p>
+    </section>
+
+    <section class="card">
+      <h2>Data pribadi</h2>
+      {% if demo %}
+      <p class="muted">Data pribadi disembunyikan dalam mode demo.</p>
+      {% else %}
+      <dl class="facts">
+        <dt>Nama</dt><dd>{{ (pribadi.nama or ['-']) | map('nama') | join(', ') }}</dd>
+        <dt>Email</dt><dd>{{ (pribadi.email or ['-']) | join(', ') }}</dd>
+        <dt>Telepon</dt><dd>{{ (pribadi.telepon or ['-']) | join(', ') }}</dd>
+        <dt>Alamat</dt><dd>{{ (pribadi.alamat or ['-']) | join('; ') }}</dd>
+        <dt>Tautan</dt><dd>{{ (pribadi.link or ['-']) | join(', ') }}</dd>
+      </dl>
+      <p class="small muted">Hanya untuk HR; tidak pernah dikirim ke LLM. Tanggal lahir tidak ditampilkan karena usia tidak dinilai.</p>
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <h2>Riwayat keputusan HR</h2>
+      {% if keputusan %}
+      <ul class="flag-list">
+        {% for d in keputusan | reverse %}
+        <li><span><strong>{{ decision_labels[d.keputusan] }}</strong>{% if d.kategori_baru %} → {{ d.kategori_baru }}{% endif %}<br>
+          <span class="small">{{ d.alasan }}</span><br>
+          <span class="small muted">{{ d.oleh }} · {{ to_wib(d.dibuat_pada) }} WIB</span></span></li>
+        {% endfor %}
+      </ul>
+      {% else %}<p class="muted">Belum ada keputusan.</p>{% endif %}
+    </section>
+  </aside>
 </div>
-<div class="headline" style="margin: 8px 0 20px">
-  <span class="score">{{ '%.1f' | format(skor.total) }}</span>
-  <span>Kategori sistem {{ badge(skor.kategori) }}</span>
-  <span>Keputusan HR {% if kategori_akhir %}{{ badge(kategori_akhir) }} <span class="small muted">{{ keputusan_teks }}</span>{% else %}<span class="muted">belum ditinjau</span>{% endif %}</span>
-</div>
-
-<div class="grid2">
-  <section class="card">
-    <h2>Data pribadi (hanya untuk HR)</h2>
-    {% if demo %}
-    <p class="muted">Data pribadi disembunyikan dalam mode demo.</p>
-    {% else %}
-    <dl>
-      <dt>Nama</dt><dd>{{ (pribadi.nama or ['-']) | map('nama') | join(', ') }}</dd>
-      <dt>Email</dt><dd>{{ (pribadi.email or ['-']) | join(', ') }}</dd>
-      <dt>Telepon</dt><dd>{{ (pribadi.telepon or ['-']) | join(', ') }}</dd>
-      <dt>Alamat</dt><dd>{{ (pribadi.alamat or ['-']) | join('; ') }}</dd>
-      <dt>Tautan</dt><dd>{{ (pribadi.link or ['-']) | join(', ') }}</dd>
-    </dl>
-    <p class="info" style="margin-top:12px">Data ini tidak pernah dikirim ke LLM. Tanggal lahir tidak ditampilkan karena usia tidak dinilai.</p>
-    {% endif %}
-  </section>
-
-  <section class="card">
-    <h2>Gerbang</h2>
-    <table>
-      {% for name, g in skor.gerbang.items() %}
-      <tr><td>{{ name | capitalize }}</td><td>{{ badge(g.status) }}</td><td class="small">{{ g.alasan }}</td></tr>
-      {% endfor %}
-    </table>
-    <h2 style="margin-top:16px">Alasan kategori</h2>
-    <ul class="flags">{% for a in skor.alasan %}<li>{{ a }}</li>{% endfor %}</ul>
-  </section>
-</div>
-
-<section class="card">
-  <h2>Rincian skor</h2>
-  <table>
-    <thead><tr><th>Komponen</th><th class="num">Bobot</th><th class="num">Nilai (0–100)</th><th class="num">Bobot × nilai</th></tr></thead>
-    <tbody>
-    {% for c in komponen %}
-      <tr><td>{{ c.nama }}</td><td class="num">{{ '%g' | format(c.bobot) }}%</td><td class="num">{{ '%.1f' | format(c.nilai) }}</td><td class="num">{{ '%.2f' | format(c.kontribusi) }}</td></tr>
-    {% endfor %}
-      <tr><td><strong>Total</strong></td><td></td><td></td><td class="num"><strong>{{ '%.1f' | format(skor.total) }}</strong></td></tr>
-    </tbody>
-  </table>
-  <p class="small muted">Bulan: relevan {{ skor.bulan.relevan }}, sebagian {{ skor.bulan.sebagian }}, tidak {{ skor.bulan.tidak }}, total {{ skor.bulan.total }} (tumpang tindih {{ skor.bulan.overlap }}, tidak pasti {{ skor.bulan.uncertain }}); bulan efektif {{ '%g' | format(skor.bulan.efektif) }}. Dihitung per {{ skor.tanggal_proses }}, versi penilaian {{ skor.versi_penilaian or 'v1' }}.</p>
-  <h2 style="margin-top:16px">Tools</h2>
-  {% if tools %}
-  <table>
-    <thead><tr><th>Tool</th><th class="num">Bobot</th><th>Bukti</th><th class="num">Nilai</th></tr></thead>
-    <tbody>
-    {% for t in tools %}
-      <tr><td>{{ t.nama }}</td><td class="num">{{ '%g' | format(t.bobot) }}</td><td>{{ t.bukti }}</td><td class="num">{{ '%g' | format(t.nilai) }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  <p class="small muted">Dihitung oleh kode dari teks CV tersamar: 100% bila dipakai di pengalaman kerja/proyek, 50% bila hanya di daftar skill, 0 bila tidak disebut.</p>
-  {% else %}<p class="muted">Bukti per tool belum tersedia (dihitung dengan versi penilaian v1).</p>{% endif %}
-</section>
-
-<section class="card">
-  <h2>Pengalaman kerja</h2>
-  <table>
-    <thead><tr><th>#</th><th>Jabatan</th><th>Periode</th><th class="num">Bulan</th><th>Label relevansi</th><th>Alasan &amp; kutipan</th><th class="num" title="Informasi saja">Kemiripan*</th></tr></thead>
-    <tbody>
-    {% for j in pekerjaan %}
-      <tr>
-        <td>{{ j.index }}</td>
-        <td>{{ j.jabatan }}{% if j.perusahaan %}<br><span class="small muted">{{ j.perusahaan }}</span>{% endif %}</td>
-        <td class="small">{{ j.periode }}{% if j.jenis %}<br><span class="muted">{{ j.jenis | replace('_', ' ') }}</span>{% endif %}</td>
-        <td class="num">{{ j.bulan }}</td>
-        <td>{{ badge(j.label) }}</td>
-        <td class="small">{{ j.alasan or '-' }}
-          {% if j.kutipan %}<br>{% if j.kutipan_ok %}<span class="muted">“{{ j.kutipan }}”</span>{% else %}<span class="rejected">Kutipan tidak ditemukan di CV:</span> <s class="quote">“{{ j.kutipan }}”</s>{% endif %}{% endif %}
-        </td>
-        <td class="num small">{% if j.kemiripan %}{{ '%.3f' | format(j.kemiripan.gabungan) }}{% else %}-{% endif %}</td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  <p class="info" style="margin-top:12px">* Kemiripan embedding (multilingual-e5-small) antara deskripsi pekerjaan dan tanggung jawab lowongan: <strong>informasi saja</strong>. Pada uji 5 CV nilainya menumpuk di 0,80–0,87 dan tidak membedakan label, sehingga tidak dipakai untuk tanda maupun skor (PRD 6.2).</p>
-</section>
-
-<section class="card">
-  <h2>Kompetensi</h2>
-  <table>
-    <thead><tr><th>Kompetensi</th><th class="num">Nilai</th><th>Alasan</th><th>Kutipan</th></tr></thead>
-    <tbody>
-    {% for c in kompetensi %}
-      <tr>
-        <td>{{ c.nama }}</td>
-        <td class="num"><strong>{{ c.nilai }}</strong>{% if c.dibatalkan %} <span class="small muted">(LLM: {{ c.nilai_llm }})</span>{% endif %}</td>
-        <td class="small">{{ c.alasan }}</td>
-        <td class="small">
-          {% if c.dibatalkan %}<span class="rejected">Ditolak pemeriksaan: kutipan tidak ada di CV, nilai menjadi 0.</span><br><s class="quote">“{{ c.kutipan }}”</s>
-          {% elif c.kutipan %}“{{ c.kutipan }}”{% if c.kutipan_ulang == 'berhasil' %} <span class="small muted">(disalin ulang: kutipan pertama tidak ada di CV)</span>{% endif %}{% else %}<span class="muted">-</span>{% endif %}
-          {% if c.dibatalkan and c.kutipan_ulang == 'gagal' %}<br><span class="small muted">Sudah dicoba ulang sekali, tetap tidak ditemukan.</span>{% endif %}
-        </td>
-      </tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  <p class="small muted">Rubrik: {% for k, v in kriteria.rubrik.items() %}{{ k }} = {{ v }}{{ '; ' if not loop.last }}{% endfor %}.</p>
-</section>
-
-<section class="card">
-  <h2>Tanda</h2>
-  <ul class="flags">
-  {% for text, kind in tanda %}<li>{{ text }} <span class="badge b-netral">{{ kind }}</span></li>{% endfor %}
-  </ul>
-  <p class="small muted">Tanda tidak mengubah skor (PRD 5.4).</p>
-</section>
-
-<section class="card" id="pertanyaan">
-  <h2>Pertanyaan wawancara yang disarankan</h2>
-  {% if pertanyaan %}
-  <ol>{% for q in pertanyaan %}<li>{{ q }}</li>{% endfor %}</ol>
-  {% else %}<p class="muted">Tidak ada.</p>{% endif %}
-  <p class="small muted">Dibuat dari template per jenis tanda, tanpa LLM. Tidak mengubah skor atau kategori.</p>
-</section>
 
 <section class="card" id="keputusan">
-  <h2>Keputusan HR</h2>
-  {% if keputusan %}
-  <table style="margin-bottom:16px">
-    <thead><tr><th>Waktu (WIB)</th><th>Keputusan</th><th>Kategori baru</th><th>Peninjau</th><th>Alasan</th></tr></thead>
-    <tbody>
-    {% for d in keputusan %}
-      <tr><td class="small">{{ to_wib(d.dibuat_pada) }}</td><td>{{ decision_labels[d.keputusan] }}</td><td>{{ d.kategori_baru or '-' }}</td><td>{{ d.oleh }}</td><td class="small">{{ d.alasan }}</td></tr>
-    {% endfor %}
-    </tbody>
-  </table>
-  {% else %}<p class="muted">Belum ada keputusan.</p>{% endif %}
-
-  {% if errors %}<div class="error"><ul class="flags">{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
-  <form method="post" action="/kandidat/{{ kandidat.id }}/keputusan" style="margin-top:12px">
-    <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
-    <div class="grid2">
-      <div>
-        <label for="keputusan-pilih">Keputusan</label>
-        <select id="keputusan-pilih" name="keputusan" required>
-          {% for key, label in decision_labels.items() %}<option value="{{ key }}" {{ 'selected' if form.keputusan == key }}>{{ label }}{% if key == 'setuju' %} (kategori sistem: {{ skor.kategori }}){% endif %}{% if key == 'tolak' %} (kandidat tidak lolos){% endif %}</option>{% endfor %}
-        </select>
-        <div id="kategori-baru-wrap" style="margin-top:8px">
+  <h2>Beri keputusan</h2>
+  {% if errors %}<div class="alert alert-error" role="alert"><ul>{% for e in errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+  <form method="post" action="/kandidat/{{ kandidat.id }}/keputusan">
+    {{ csrf() }}
+    <div class="form-grid">
+      <div class="form-stack">
+        <div class="field">
+          <label for="keputusan-pilih">Keputusan</label>
+          <select id="keputusan-pilih" name="keputusan" required>
+            {% for key, label in decision_labels.items() %}<option value="{{ key }}" {{ 'selected' if form.keputusan == key }}>{{ label }}{% if key == 'setuju' %} (kategori sistem: {{ skor.kategori }}){% endif %}{% if key == 'tolak' %} (kandidat tidak lolos){% endif %}</option>{% endfor %}
+          </select>
+        </div>
+        <div class="field" id="kategori-baru-wrap">
           <label for="kategori_baru">Kategori baru</label>
           <select id="kategori_baru" name="kategori_baru">
             <option value="">-</option>
             {% for c in categories %}<option value="{{ c }}" {{ 'selected' if form.kategori_baru == c }}>{{ c }}</option>{% endfor %}
           </select>
+          <span class="field-hint">Hanya untuk "Ubah kategori".</span>
         </div>
-        <div style="margin-top:8px">
+        <div class="field">
           <label for="oleh">Nama peninjau</label>
-          <input type="text" id="oleh" name="oleh" value="{{ form.oleh or '' }}" required>
+          <input type="text" id="oleh" name="oleh" value="{{ form.oleh or '' }}" autocomplete="name" required>
         </div>
       </div>
-      <div>
-        <label for="alasan">Alasan (wajib)</label>
+      <div class="field">
+        <label for="alasan">Alasan</label>
         <textarea id="alasan" name="alasan" required>{{ form.alasan or '' }}</textarea>
+        <span class="field-hint">Wajib. Skor sistem tidak berubah; keputusan dicatat beserta waktunya.</span>
       </div>
     </div>
-    <p><button type="submit">Simpan keputusan</button> <span class="small muted">Skor sistem tidak berubah; keputusan dicatat beserta waktunya.</span></p>
+    <div class="form-actions">
+      <button type="submit" class="btn btn-primary">Simpan keputusan</button>
+    </div>
   </form>
-  <script>
-    (function () {
-      var pilih = document.getElementById('keputusan-pilih');
-      var wrap = document.getElementById('kategori-baru-wrap');
-      function sync() { wrap.style.display = pilih.value === 'ubah_kategori' ? '' : 'none'; }
-      pilih.addEventListener('change', sync); sync();
-    })();
-  </script>
 </section>
 {% endif %}
 
-<section class="card" id="hapus">
-  <h2>Hapus data kandidat</h2>
-  <p class="small">Menghapus kandidat ini dari semua tabel (termasuk data pribadi, hasil penilaian, keputusan HR, dan jejak langkah), cache LLM-nya, serta berkas CV-nya di inbox. Tidak bisa dibatalkan. Yang tersisa hanya catatan audit: ID kandidat, lowongan, waktu, peninjau, dan alasan.</p>
-  {% if hapus_errors %}<div class="error"><ul class="flags">{% for e in hapus_errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
-  <form method="post" action="/kandidat/{{ kandidat.id }}/hapus" style="margin-top:12px">
-    <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
-    <div class="grid2">
-      <div>
-        <label for="konfirmasi_id">Ketik ulang ID kandidat ({{ kandidat.id }}) untuk konfirmasi</label>
-        <input type="text" id="konfirmasi_id" name="konfirmasi_id" inputmode="numeric" autocomplete="off" required>
-        <div style="margin-top:8px">
-          <label for="hapus-oleh">Nama peninjau</label>
-          <input type="text" id="hapus-oleh" name="oleh" value="{{ hapus_form.oleh or '' }}" required>
+<details class="danger-zone" id="hapus" {{ 'open' if hapus_errors }}>
+  <summary>Zona berbahaya: hapus data kandidat</summary>
+  <div class="danger-body">
+    <p>Menghapus kandidat ini dari semua tabel (data pribadi, hasil penilaian, keputusan HR, jejak langkah), cache LLM-nya, dan berkas CV-nya di inbox. Tidak bisa dibatalkan. Yang tersisa hanya catatan audit: ID kandidat, lowongan, waktu, peninjau, dan alasan.</p>
+    {% if hapus_errors %}<div class="alert alert-error" role="alert"><ul>{% for e in hapus_errors %}<li>{{ e }}</li>{% endfor %}</ul></div>{% endif %}
+    <form method="post" action="/kandidat/{{ kandidat.id }}/hapus">
+      {{ csrf() }}
+      <div class="form-grid">
+        <div class="form-stack">
+          <div class="field">
+            <label for="konfirmasi_id">Ketik ulang ID kandidat ({{ kandidat.id }})</label>
+            <input type="text" id="konfirmasi_id" name="konfirmasi_id" inputmode="numeric" autocomplete="off" required>
+          </div>
+          <div class="field">
+            <label for="hapus-oleh">Nama peninjau</label>
+            <input type="text" id="hapus-oleh" name="oleh" value="{{ hapus_form.oleh or '' }}" autocomplete="name" required>
+          </div>
+        </div>
+        <div class="field">
+          <label for="hapus-alasan">Alasan</label>
+          <textarea id="hapus-alasan" name="alasan" required>{{ hapus_form.alasan or '' }}</textarea>
+          <span class="field-hint">Wajib. Jangan tulis data pribadi kandidat.</span>
         </div>
       </div>
-      <div>
-        <label for="hapus-alasan">Alasan (wajib; jangan tulis data pribadi kandidat)</label>
-        <textarea id="hapus-alasan" name="alasan" required>{{ hapus_form.alasan or '' }}</textarea>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-danger">Hapus data kandidat</button>
       </div>
-    </div>
-    <p><button type="submit" class="danger">Hapus data kandidat</button></p>
-  </form>
-</section>
+    </form>
+  </div>
+</details>
 {% endblock %}

@@ -175,10 +175,31 @@ def detail_view(detail: dict) -> dict:
         kompetensi=competency_rows(detail["penilaian"]["kompetensi"], criteria),
         tanda=[(f, FLAG_LABELS[flag_kind(f)]) for f in skor["tanda"]],
         pertanyaan=interview_questions(detail),
+        pendidikan=education_rows(detail["ekstraksi"]),
         kategori_akhir=final_category(last, skor["kategori"]),
         keputusan_teks=decision_text(last, skor["kategori"]),
     )
     return view
+
+
+_EDU_STATUS = {
+    "lulus": "Lulus", "masih_kuliah": "Masih kuliah",
+    "perkiraan_lulus": "Perkiraan lulus", "tidak_diketahui": "Tidak diketahui",
+}  # fmt: skip
+
+
+def education_rows(ekstraksi: dict) -> list[dict]:
+    """Pendidikan untuk halaman detail: jenjang, jurusan, tahun, status.
+    Nama institusi sengaja tidak ditampilkan: nama kampus tidak dinilai (PRD 7)."""
+    rows = []
+    for edu in ekstraksi.get("education") or []:
+        start, end = edu.get("tahun_mulai"), edu.get("tahun_selesai")
+        years = " – ".join(str(y) for y in (start, end) if y) or "-"
+        rows.append({
+            "jenjang": edu.get("jenjang") or "-", "jurusan": edu.get("jurusan") or "-",
+            "tahun": years, "status": _EDU_STATUS.get(edu.get("status"), "-"),
+        })  # fmt: skip
+    return rows
 
 
 def interview_questions(detail: dict) -> list[str]:
