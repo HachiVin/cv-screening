@@ -170,3 +170,16 @@ def test_profile_line_total_years_last_position_highest_education() -> None:
     detail["ekstraksi"]["data"]["education"] = []
     detail["skor"]["bulan"]["total"] = 24
     assert hr_detail.detail_extras(detail)["profil"].startswith("Pengalaman 2,0 tahun · Posisi")
+
+
+def test_graduation_passed_card_and_question() -> None:
+    gates = {"jurusan": MAJOR_OK, "pengalaman": EXP_REVIEW}
+    flags = ["perkiraan lulus sudah lewat: 2023 (Arsitektur Rekaan)"]
+    extras = hr_detail.detail_extras(make_detail("Perlu ditinjau", gates, flags, 64.0))
+    [card] = extras["konfirmasi"]
+    assert card["judul"] == "Perkiraan lulus sudah lewat"
+    assert card["teks"] == ("Pendidikan Arsitektur Rekaan tertulis perkiraan lulus 2023; tahun "
+                            "itu sudah lewat.")  # fmt: skip
+    assert card["pertanyaan"] == ("Apakah Anda sudah lulus? Mohon lampirkan ijazah atau surat "
+                                  "keterangan lulus.")  # fmt: skip
+    assert extras["ringkasan"]["konfirmasi"] == ["Perkiraan lulus sudah lewat"]

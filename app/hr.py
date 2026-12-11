@@ -97,6 +97,7 @@ TITLES = {
     "kutipan_kompetensi": "Bukti kompetensi tidak ditemukan",
     "tanggal_proyek": "Tahun proyek di luar masa kerja",
     "jabatan_saja": "Relevansi hanya dari nama jabatan",
+    "lulus_lewat": "Perkiraan lulus sudah lewat",
     "pendidikan": "Pendidikan belum selesai",
     "periode_tahun": "Periode kerja hanya tahun",
     "overqualified": "Kemungkinan overqualified",

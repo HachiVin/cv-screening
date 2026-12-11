@@ -310,3 +310,19 @@ def test_no_double_parentheses_in_education_flag_and_major_gate() -> None:
     assert "gerbang jurusan: Lolos (jurusan sesuai: Arsitektur, Teknik)" in result.reasons
     assert not any("))" in text for text in [*result.flags, *result.reasons])
     assert result.major.jurusan == "Arsitektur (Teknik)"  # data asli tidak diubah
+
+
+@pytest.mark.parametrize(("year", "expected"), [
+    (2025, "perkiraan lulus sudah lewat: 2025 (Arsitektur)"),  # tahun lalu: sudah lewat
+    (2026, "status pendidikan: perkiraan lulus (Arsitektur)"),  # tahun proses: belum lewat
+    (None, "status pendidikan: perkiraan lulus (Arsitektur)"),  # tahun tidak tertulis
+])  # fmt: skip
+def test_graduation_passed_replaces_education_flag_without_changing_score(year, expected) -> None:
+    base = score_candidate(candidate(education=[edu("Arsitektur", "lulus")]),
+                           ["sebagian", "relevan"], {}, CRITERIA, TODAY, CV_TEXT)  # fmt: skip
+    expected_edu = {**edu("Arsitektur", "perkiraan_lulus"), "tahun_selesai": year}
+    result = score_candidate(candidate(education=[expected_edu]), ["sebagian", "relevan"], {},
+                             CRITERIA, TODAY, CV_TEXT)  # fmt: skip
+    education = [f for f in result.flags if "pendidikan" in f or "lulus" in f]
+    assert education == [expected]  # satu tanda, tidak dua untuk hal yang sama
+    assert (result.total, result.category) == (base.total, base.category)

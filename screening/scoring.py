@@ -24,6 +24,7 @@ PASS, REVIEW, FAIL = "Lolos", "Perlu ditinjau", "Gugur"
 SCORING_VERSION = "v2.2"
 SHORTLIST, CAT_REVIEW, REJECT = "Shortlist", "Perlu ditinjau", "Tidak lolos"
 UNFINISHED_STATUS = {"masih_kuliah": "masih kuliah", "perkiraan_lulus": "perkiraan lulus"}
+GRADUATION_PASSED = "perkiraan lulus sudah lewat"  # tahun perkiraan lulus < tahun proses
 YEAR_RE = re.compile(r"(?<!\d)(19[5-9]\d|20\d\d)(?!\d)")
 
 
@@ -257,8 +258,12 @@ def build_flags(
     rules = criteria.tanda
     flags: list[str] = []
     for edu in extraction.education:
-        if edu.status in UNFINISHED_STATUS:
-            major = inline_parens(edu.jurusan)
+        major = inline_parens(edu.jurusan)
+        if (edu.status == "perkiraan_lulus" and edu.tahun_selesai is not None
+                and edu.tahun_selesai < today.year):  # fmt: skip
+            # menggantikan tanda status pendidikan biasa (satu tanda per pendidikan)
+            flags.append(f"{GRADUATION_PASSED}: {edu.tahun_selesai} ({major})")
+        elif edu.status in UNFINISHED_STATUS:
             flags.append(f"status pendidikan: {UNFINISHED_STATUS[edu.status]} ({major})")
     if months.relevan > rules["overqualified_bulan_relevan_lebih_dari"]:
         flags.append(f"kemungkinan overqualified: relevan {months.relevan} bulan")

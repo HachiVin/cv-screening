@@ -45,6 +45,7 @@ FLAG_KINDS: list[tuple[str, str, tuple[str, ...]]] = [
     ("kutipan", "Kutipan tidak ditemukan", ("tidak ditemukan di cv",)),
     ("nama", "Nama tidak terdeteksi", ("nama tidak terdeteksi",)),
     ("ocr", "Dibaca lewat OCR", ("dibaca lewat ocr",)),
+    ("lulus_lewat", "Perkiraan lulus sudah lewat", ("perkiraan lulus sudah lewat",)),
     ("pendidikan", "Status pendidikan", ("status pendidikan",)),
     ("overqualified", "Kemungkinan overqualified", ("overqualified",)),
     ("klaim", "Klaim pengalaman tidak sesuai", ("klaim ",)),
@@ -225,6 +226,8 @@ def education_rows(ekstraksi: dict) -> list[dict]:
     for edu in (ekstraksi.get("data") or {}).get("education") or []:
         start, end = edu.get("tahun_mulai"), edu.get("tahun_selesai")
         years = " – ".join(str(y) for y in (start, end) if y) or "-"
+        if edu.get("status") == "masih_kuliah" and start and not end:
+            years = f"{start} – sekarang"  # hanya tahun mulai tertulis; tahun lain apa adanya
         rows.append({
             "jenjang": edu.get("jenjang") or "-", "jurusan": edu.get("jurusan") or "-",
             "tahun": years, "status": _EDU_STATUS.get(edu.get("status"), "-"),

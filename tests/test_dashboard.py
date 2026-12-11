@@ -552,3 +552,13 @@ def test_original_cv_deleted_with_candidate(app_client) -> None:
     data = {"konfirmasi_id": "1", "oleh": "Sari", "alasan": "permintaan kandidat"}
     assert client.post("/kandidat/1/hapus", data=data, follow_redirects=False).status_code == 303
     assert 1 not in repo.originals and client.get("/kandidat/1/cv").status_code == 404
+
+
+def test_education_still_studying_shows_start_year_until_now() -> None:
+    rows = views.education_rows({"data": {"education": [
+        {"jenjang": "S1", "jurusan": "Arsitektur", "tahun_mulai": 2023, "tahun_selesai": None,
+         "status": "masih_kuliah"},
+        {"jenjang": "S1", "jurusan": "Arsitektur", "tahun_mulai": None, "tahun_selesai": 2027,
+         "status": "masih_kuliah"},  # tidak jelas tahun apa: tampil apa adanya
+    ]}})  # fmt: skip
+    assert [r["tahun"] for r in rows] == ["2023 – sekarang", "2027"]

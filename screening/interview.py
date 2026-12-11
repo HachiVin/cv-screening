@@ -124,6 +124,10 @@ def ask_education(flag: str, ctx: Context) -> list[str]:
     ]
 
 
+def ask_graduation_passed(flag: str, ctx: Context) -> list[str]:
+    return ["Apakah Anda sudah lulus? Mohon lampirkan ijazah atau surat keterangan lulus."]
+
+
 def ask_borderline(flag: str, ctx: Context) -> list[str]:
     job = _job(flag, ctx)
     where = job.place if job else "pekerjaan yang dinilai tidak relevan"
@@ -185,6 +189,7 @@ TEMPLATES: list[tuple[str, tuple[str, ...], Callable[[str, Context], list[str]]]
     ("klaim", ("klaim ",), ask_claim),
     ("tanggal_proyek", ("tanggal proyek di luar",), ask_project_date),
     ("kutipan", ("tidak ditemukan di cv",), ask_quote),
+    ("lulus_lewat", ("perkiraan lulus sudah lewat",), ask_graduation_passed),
     ("pendidikan", ("status pendidikan",), ask_education),
     ("periode_tahun", ("hanya tahun yang tertulis",), ask_year_only),
     ("ketersediaan", ("ketersediaan bergabung",), ask_availability),

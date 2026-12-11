@@ -216,6 +216,10 @@ hanya dipakai kode penilaian dan tidak ikut kunci cache LLM.
 ### 5.4 Tanda (tidak mengubah skor)
 
 - Status pendidikan belum selesai atau "perkiraan lulus".
+- Perkiraan lulus sudah lewat: status "perkiraan lulus" dengan tahun lulus < tahun
+  proses. Tanda ini MENGGANTIKAN tanda status pendidikan biasa untuk pendidikan itu
+  (satu tanda, bukan dua untuk hal yang sama). Pertanyaan: "Apakah Anda sudah
+  lulus? Mohon lampirkan ijazah atau surat keterangan lulus." Tidak mengubah skor.
 - Kemungkinan overqualified: pengalaman `relevan` > 60 bulan untuk posisi junior.
 - Klaim lama pengalaman tidak sesuai riwayat kerja: selisih > 24 bulan.
 - Ketersediaan bergabung segera: selalu dikonfirmasi.
@@ -235,7 +239,8 @@ tanda, tanpa LLM, dan menyebut jabatan serta perusahaan terkait bila tanda itu
 menunjuk satu pekerjaan. Template tersedia untuk: design & build belum terbukti,
 gerbang di ambang batas, skor dekat ambang kategori (meminta contoh konkret untuk
 maks. 2 kompetensi bernilai terendah), klaim tidak sesuai, tanggal proyek di luar periode,
-kutipan tidak ditemukan, status pendidikan, periode hanya tahun, dan
+kutipan tidak ditemukan, status pendidikan, perkiraan lulus sudah lewat, periode
+hanya tahun, dan
 ketersediaan bergabung. Pertanyaan tampil di halaman detail dan kolom CSV
 `pertanyaan_wawancara`. Notifikasi DingTalk memuat maksimal 3 pertanyaan:
 satu per jenis lebih dulu sesuai urutan di atas, lalu sisanya, tanpa konfirmasi

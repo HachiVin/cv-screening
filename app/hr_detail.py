@@ -22,6 +22,7 @@ from app.hr import (
 from screening.interview import (
     Context,
     JobRef,
+    ask_graduation_passed,
     ask_threshold_zone,
     jobs_from_stored,
 )
@@ -137,6 +138,16 @@ def _other_card(kind: str, flags: list[str], f: Facts) -> dict:
         return _card(kind, f"Pendidikan {major or 'terakhir'} tertulis {status}.",
                      "Kapan perkiraan lulus, dan bagaimana jadwal kuliah bila bekerja penuh "
                      "waktu?")  # fmt: skip
+    if kind == "lulus_lewat":
+        match = re.search(r": (\d{4}) \((.*)\)$", first)
+        year, major = (match.group(1), match.group(2)) if match else ("", "")
+        major = "" if major == "None" else major
+        return _card(
+            kind,
+            f"Pendidikan {major or 'terakhir'} tertulis perkiraan lulus "
+            f"{year}; tahun itu sudah lewat.",
+            ask_graduation_passed(first, f.ctx)[0],
+        )
     if kind == "overqualified":
         months = numbers[0] if numbers else "?"
         return _card(kind, f"Pengalaman desain & konstruksi {months} bulan, jauh di atas "
@@ -310,6 +321,7 @@ def actions(f: Facts, cards: list[dict]) -> list[str]:
         first = {"design_build": "Tinjau pengalaman konstruksi sebelum memutuskan.",
                  "zona_skor": "Baca bukti kompetensi sebelum memutuskan; skor mendekati batas.",
                  "pendidikan": "Pastikan status pendidikan sebelum memutuskan.",
+                 "lulus_lewat": "Minta ijazah atau surat keterangan lulus sebelum memutuskan.",
                  "ambang": label_check}.get(kinds[0] if kinds else "", "")  # fmt: skip
         if f.skor["gerbang"].get("jurusan", {}).get("status") == REVIEW:
             first = first or "Cek jurusan di berkas CV asli."
