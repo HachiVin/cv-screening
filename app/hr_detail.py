@@ -16,14 +16,12 @@ from app.hr import (
     fmt_score,
     grouped_flags,
     join_id,
+    period_text,
     title_case,
 )
 from screening.interview import (
     Context,
     JobRef,
-    ask_claim,
-    ask_education,
-    ask_project_date,
     ask_threshold_zone,
     jobs_from_stored,
 )
@@ -88,11 +86,13 @@ def _job_cards(kind: str, flags: list[str], f: Facts) -> dict | None:
         return _card(kind, text, f"Di posisi {places}, apa tugas utama Anda? Ceritakan satu "
                      "proyek yang Anda tangani.")  # fmt: skip
     if kind == "tanggal_proyek":
-        question = (ask_project_date(flags[0], f.ctx)[0] if len(jobs) == 1 else
-                    f"Di posisi {places}, CV menyebut proyek di luar periode kerja. Proyek itu "
-                    "dikerjakan kapan, di perusahaan mana, dan apa peran Anda?")  # fmt: skip
-        return _card(kind, f"Proyek yang disebut di {titles} bertahun di luar periode "
-                     "kerjanya.", question)  # fmt: skip
+        years = join_id(sorted({y for x in flags for y in re.findall(r"\b(?:19|20)\d{2}\b",
+                                    x.split("menyebut tahun")[-1])}))  # fmt: skip
+        spans = join_id([f"{title_case(j.jabatan)} ({period_text(j.mulai, j.selesai)})"
+                         for j in jobs])  # fmt: skip
+        return _card(kind, f"CV menyebut proyek tahun {years} di {spans or titles}, di luar "
+                     "periode kerjanya.", f"Di posisi {places}, proyek itu dikerjakan kapan, "
+                     "di perusahaan mana, dan apa peran Anda?")  # fmt: skip
     if kind == "periode_tahun":
         return _card(kind, f"Untuk {titles}, CV hanya mencantumkan tahun, sehingga lama kerjanya "
                      "tidak pasti.", f"Untuk posisi {places}, bulan berapa Anda mulai dan "
@@ -124,7 +124,8 @@ def _other_card(kind: str, flags: list[str], f: Facts) -> dict:
         claim = re.search(r"klaim ([\d.,]+) tahun.*\((\d+) bulan", first)
         text = (f"CV menyebut {claim.group(1)} tahun pengalaman, sedangkan riwayat kerja yang "
                 f"tertulis {claim.group(2)} bulan." if claim else first)  # fmt: skip
-        return _card(kind, text, ask_claim(first, f.ctx)[0])
+        return _card(kind, text, "Pengalaman apa yang belum tercantum di riwayat kerja "
+                     "(posisi, perusahaan, dan periode)?")  # fmt: skip
     if kind == "zona_skor":
         return _card(kind, f"Skor {fmt_score(f.skor['total'])} dekat batas kategori, sehingga "
                      "satu nilai kompetensi bisa mengubah hasil.",
@@ -134,7 +135,8 @@ def _other_card(kind: str, flags: list[str], f: Facts) -> dict:
         major = match.group(2) if match and match.group(2) != "None" else ""
         status = match.group(1) if match else "belum selesai"
         return _card(kind, f"Pendidikan {major or 'terakhir'} tertulis {status}.",
-                     ask_education(first, f.ctx)[0])  # fmt: skip
+                     "Kapan perkiraan lulus, dan bagaimana jadwal kuliah bila bekerja penuh "
+                     "waktu?")  # fmt: skip
     if kind == "overqualified":
         months = numbers[0] if numbers else "?"
         return _card(kind, f"Pengalaman desain & konstruksi {months} bulan, jauh di atas "

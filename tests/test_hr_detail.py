@@ -120,3 +120,20 @@ def test_gate_rows_use_hr_terms() -> None:
         ("Jurusan", "Terpenuhi"),
         ("Pengalaman desain & konstruksi", "Perlu ditinjau"),
     ]
+
+
+def test_questions_do_not_repeat_explanation_and_use_hr_format() -> None:
+    flags = ["pekerjaan #1 (ARCHITECTURAL DRAFTER): relevansi dari jabatan saja",
+             "tanggal proyek di luar periode kerja: pekerjaan #1 (ARCHITECTURAL DRAFTER, "
+             "2020-01 s.d. 2021-01) menyebut tahun 2018, 2019",
+             "klaim 5 tahun pengalaman tidak sesuai riwayat kerja (48 bulan, selisih 12 bulan)",
+             "status pendidikan: masih kuliah (Arsitektur Rekaan)"]  # fmt: skip
+    gates = {"jurusan": MAJOR_OK, "pengalaman": EXP_REVIEW}
+    cards = hr_detail.detail_extras(make_detail("Perlu ditinjau", gates, flags))["konfirmasi"]
+    for card in cards:
+        first_sentence = card["teks"].split(".")[0]
+        assert first_sentence not in card["pertanyaan"], card["jenis"]
+    project = next(c for c in cards if c["jenis"] == "tanggal_proyek")
+    assert "Architectural Drafter (Jan 2020 – Jan 2021)" in project["teks"]
+    assert "2018 dan 2019" in project["teks"] and "ARCHITECTURAL" not in project["pertanyaan"]
+    assert "s.d." not in project["teks"] + project["pertanyaan"]

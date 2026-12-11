@@ -31,13 +31,20 @@ templates.env.globals.update(
 )
 templates.env.filters["nama"] = views.pretty_name
 templates.env.filters.update(
-    skor=hr.fmt_score, persen=hr.fmt_pct, angka=hr.fmt_num, jabatan=hr.title_case,
+    skor=hr.fmt_score,
+    persen=hr.fmt_pct,
+    angka=hr.fmt_num,
+    jabatan=hr.title_case,
     jenis_kerja=hr.job_type,
 )
 templates.env.globals["periode"] = hr.period_text
 templates.env.globals.update(
-    relevansi=hr.RELEVANCE, status_syarat=hr.GATE_STATUS, nama_syarat=hr.GATE_NAMES,
-    label_konfirmasi=hr.FILTER_LABELS, status_antrean=hr.QUEUE_STATUS, status_tool=hr.TOOL_STATUS,
+    relevansi=hr.RELEVANCE,
+    status_syarat=hr.GATE_STATUS,
+    nama_syarat=hr.GATE_NAMES,
+    label_konfirmasi=hr.FILTER_LABELS,
+    status_antrean=hr.QUEUE_STATUS,
+    status_tool=hr.TOOL_STATUS,
 )
 
 
