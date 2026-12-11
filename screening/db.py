@@ -43,6 +43,8 @@ class Repository(Protocol):
     def deletion_target(self, kandidat_id: int) -> dict | None: ...
     def delete_candidate(self, kandidat_id: int, oleh: str, alasan: str, jenis: str) -> bool: ...
     def expired_candidates(self, days: int) -> list[int]: ...
+    def candidates_without_language(self) -> list[tuple[int, str]]: ...
+    def set_language(self, kandidat_id: int, bahasa: str) -> None: ...
 
 
 def _plain(value: Any) -> Any:
@@ -236,8 +238,24 @@ class PostgresRepository:
                 conn.execute(f"DELETE FROM {table} WHERE kandidat_id = %s", (kandidat_id,))
                 _insert_row(conn, table, kandidat_id, rows[table])
             conn.execute(
-                "UPDATE kandidat SET status = 'selesai', error = NULL WHERE id = %s", (kandidat_id,)
+                "UPDATE kandidat SET status = 'selesai', error = NULL, bahasa_cv = %s "
+                "WHERE id = %s",
+                (result.language, kandidat_id),
             )
+
+    def candidates_without_language(self) -> list[tuple[int, str]]:
+        """(id, teks tersamar) kandidat selesai yang bahasa CV-nya belum terisi."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                "SELECT k.id, e.teks_tersamar FROM kandidat k "
+                "JOIN ekstraksi e ON e.kandidat_id = k.id WHERE k.bahasa_cv IS NULL ORDER BY k.id"
+            ).fetchall()
+        return [(int(r["id"]), r["teks_tersamar"]) for r in rows]
+
+    def set_language(self, kandidat_id: int, bahasa: str) -> None:
+        """Isi bahasa CV satu kandidat (pengisian ulang kandidat lama)."""
+        with self._connect() as conn:
+            conn.execute("UPDATE kandidat SET bahasa_cv = %s WHERE id = %s", (bahasa, kandidat_id))
 
     # ------------------------------------------------------------ dashboard
 
@@ -288,11 +306,12 @@ class PostgresRepository:
 
 
 _LIST_SQL = """
-SELECT k.id, k.lowongan_id, k.sumber, k.diterima_pada, k.status, k.error,
-       p.nama, s.total, s.kategori, s.tanda, s.gerbang, s.alasan,
+SELECT k.id, k.lowongan_id, k.sumber, k.diterima_pada, k.status, k.error, k.bahasa_cv,
+       e.layout, p.nama, s.total, s.kategori, s.tanda, s.gerbang, s.alasan,
        row_to_json(d) AS keputusan
 FROM kandidat k
 LEFT JOIN pribadi.data_pribadi p ON p.kandidat_id = k.id
+LEFT JOIN ekstraksi e ON e.kandidat_id = k.id
 LEFT JOIN skor s ON s.kandidat_id = k.id
 LEFT JOIN LATERAL (
     SELECT keputusan, kategori_baru, alasan, oleh, dibuat_pada FROM keputusan_hr h

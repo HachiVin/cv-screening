@@ -49,7 +49,7 @@ class MemoryRepo:
         cid = max([*self.candidates, *(d["kandidat_id"] for d in self.deletions), 0]) + 1
         self.candidates[cid] = {
             "id": cid, "lowongan_id": lowongan_id, "sumber": sumber, "file_sha256": file_sha256,
-            "diterima_pada": self._now(), "status": "diproses", "error": None,
+            "diterima_pada": self._now(), "status": "diproses", "error": None, "bahasa_cv": None,
         }  # fmt: skip
         return cid
 
@@ -61,7 +61,7 @@ class MemoryRepo:
         self.rows[kandidat_id] = rows
         self.personal[kandidat_id] = rows[PERSONAL_TABLE]
         self.results[kandidat_id] = result
-        self.candidates[kandidat_id].update(status="selesai", error=None)
+        self.candidates[kandidat_id].update(status="selesai", error=None, bahasa_cv=result.language)
 
     def save_failure(self, kandidat_id: int, error: str, steps: list[StepLog]) -> None:
         self.candidates[kandidat_id].update(status="gagal", error=error)
@@ -87,6 +87,7 @@ class MemoryRepo:
                 "total": skor.get("total"), "kategori": skor.get("kategori"),
                 "tanda": skor.get("tanda"), "gerbang": skor.get("gerbang"),
                 "alasan": skor.get("alasan"),
+                "layout": (rows.get("ekstraksi") or {}).get("layout"),
                 "keputusan": _jsonish(history[-1]) if history else None,
             })  # fmt: skip
         return out
@@ -140,6 +141,16 @@ class MemoryRepo:
             "dihapus_pada": self._now(), "oleh": oleh, "alasan": alasan, "jenis": jenis,
         })  # fmt: skip
         return True
+
+    def candidates_without_language(self) -> list[tuple[int, str]]:
+        return [
+            (cid, self.rows[cid]["ekstraksi"]["teks_tersamar"])
+            for cid, c in sorted(self.candidates.items())
+            if c.get("bahasa_cv") is None and "ekstraksi" in self.rows.get(cid, {})
+        ]
+
+    def set_language(self, kandidat_id: int, bahasa: str) -> None:
+        self.candidates[kandidat_id]["bahasa_cv"] = bahasa
 
     def expired_candidates(self, days: int) -> list[int]:
         limit = self._clock - timedelta(days=days)

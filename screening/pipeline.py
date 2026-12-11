@@ -24,6 +24,7 @@ from screening.extract import (
     extract_cv,
     extract_with_cache,
 )
+from screening.language import UNKNOWN, detect_language
 from screening.pdf_reader import PdfText, read_pdf_bytes
 from screening.pii import MaskResult, mask_pii
 from screening.schema import Criteria
@@ -82,6 +83,7 @@ class PipelineResult:
     similarities: list[JobSimilarity] | None
     score: ScoreResult
     processed_on: date
+    language: str = UNKNOWN  # bahasa CV (kode ISO 639-1), hanya untuk audit
 
 
 class StepRecorder:
@@ -129,13 +131,16 @@ def run_pipeline(data: bytes, ctx: PipelineContext, rec: StepRecorder) -> Pipeli
         rec.steps[-1].status, rec.steps[-1].catatan = "gagal", "PDF tanpa teks, perlu OCR"
         raise NeedsOcrError("PDF tanpa teks (hasil pindai); OCR belum tersedia")
     masked = rec.run("samarkan", lambda: mask_pii(pdf.text))
+    language = rec.run("deteksi_bahasa", lambda: detect_language(masked.masked_text))
     extraction = rec.run("ekstraksi", lambda: _extract(masked, ctx))
     rec.annotate_llm(extraction.calls, extraction.from_cache)
     assessment = rec.run("penilaian", lambda: _assess(masked, extraction, ctx))
     rec.annotate_llm(assessment.calls, assessment.from_cache)
     similarities = _similarities(extraction, ctx, rec)
     score = rec.run("skor", lambda: _score(masked, extraction, assessment, ctx))
-    return PipelineResult(pdf, masked, extraction, assessment, similarities, score, ctx.today)
+    return PipelineResult(
+        pdf, masked, extraction, assessment, similarities, score, ctx.today, language
+    )
 
 
 def _read(data: bytes) -> PdfText:

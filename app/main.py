@@ -31,6 +31,7 @@ from screening.deletion import FileLocations, run_retention
 from screening.embed import Embedder
 from screening.extract import DeadlineExceededError, LlmClient, QuotaExceededError
 from screening.interview import jobs_from_result, suggest_questions, top_questions
+from screening.language import backfill_languages
 from screening.notify import (
     FAILURE_STEP,
     DingTalkConfig,
@@ -113,6 +114,7 @@ def _production_state() -> AppState:
     repo = PostgresRepository(settings.database_url)
     repo.apply_schema(ROOT / "sql" / "schema.sql")
     log.info("kriteria dimuat: %s", repo.load_criteria_dir(settings.criteria_dir))
+    log.info("bahasa CV diisi ulang (tanpa LLM): %d kandidat", backfill_languages(repo))
     embedder = E5Embedder() if embedding_available() else None
     if embedder is not None:
         embedder.encode(["query: pemanasan model"])  # unduh/muat model sekali saat start

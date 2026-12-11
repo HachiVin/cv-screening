@@ -216,7 +216,7 @@ def test_index_rank_column_and_id_on_detail(app_client) -> None:
 
 # ---------------------------------------------------------------- login (Basic Auth)
 
-PROTECTED = ["/", "/kandidat/1", "/kriteria", "/ekspor.csv"]
+PROTECTED = ["/", "/kandidat/1", "/kriteria", "/ekspor.csv", "/audit"]
 
 
 @pytest.mark.parametrize("path", PROTECTED)

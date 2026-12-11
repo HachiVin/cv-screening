@@ -93,8 +93,9 @@ def test_ingest_runs_pipeline_and_stores_personal_data_separately(setup) -> None
     assert result.similarities is not None and len(result.similarities) == 2
     client.app.state.notifications.drain()
     steps = [s.langkah for s in repo.steps[1]]
-    assert steps == ["baca_pdf", "samarkan", "ekstraksi", "penilaian", "embedding", "skor",
-                     "notifikasi"]  # fmt: skip
+    assert steps == ["baca_pdf", "samarkan", "deteksi_bahasa", "ekstraksi", "penilaian",
+                     "embedding", "skor", "notifikasi"]  # fmt: skip
+    assert repo.candidates[1]["bahasa_cv"] in ("en", "id")
     assert repo.steps[1][-1].catatan == "tidak dikonfigurasi"
 
 

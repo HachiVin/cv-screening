@@ -1,4 +1,5 @@
-"""Dashboard HR: daftar kandidat, detail, keputusan HR, kriteria (hanya baca), ekspor CSV.
+"""Dashboard HR: daftar kandidat, detail, keputusan HR, kriteria (hanya baca), audit,
+ekspor CSV.
 
 Semua halaman di sini memerlukan login HTTP Basic (app/auth.py).
 Data pribadi asli tampil di sini untuk HR, tetapi tidak pernah dikirim ke LLM.
@@ -13,6 +14,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
 from app import views
+from app.audit import audit_view
 from app.auth import require_same_origin
 from screening.deletion import delete_candidate_data
 
@@ -101,6 +103,14 @@ def criteria(request: Request):
     """Kriteria lowongan dari tabel lowongan. Hanya baca: diubah lewat file JSON."""
     return templates.TemplateResponse(
         request, "kriteria.html", {"lowongan": _repo(request).list_vacancies()}
+    )
+
+
+@router.get("/audit", response_class=HTMLResponse)
+def audit(request: Request):
+    """Audit: sebaran per bahasa/sumber/format, kesepakatan sistem vs HR, sebaran tanda."""
+    return templates.TemplateResponse(
+        request, "audit.html", audit_view(_repo(request).list_candidates())
     )
 
 

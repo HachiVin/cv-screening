@@ -131,7 +131,8 @@ def test_ingest_docx_uses_same_pipeline(setup) -> None:
     docx = post(client, cv_as_docx(CV)).json()
     assert docx["kategori"] == pdf["kategori"] and docx["skor"] == pdf["skor"]
     steps = [s.langkah for s in repo.steps[docx["kandidat_id"]]]
-    assert steps[:6] == ["baca_pdf", "samarkan", "ekstraksi", "penilaian", "embedding", "skor"]
+    assert steps[:7] == ["baca_pdf", "samarkan", "deteksi_bahasa", "ekstraksi", "penilaian",
+                         "embedding", "skor"]  # fmt: skip
     assert "rina@gmail.com" not in repo.rows[docx["kandidat_id"]]["ekstraksi"]["teks_tersamar"]
 
 

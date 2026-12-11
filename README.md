@@ -210,6 +210,12 @@ Aturan notifikasi (PRD 2):
   - HR bisa menyetujui, menolak, atau mengubah kategori. Nama peninjau dan
     alasan wajib diisi, dan skor sistem tidak berubah.
   - Kriteria lowongan (hanya baca): http://127.0.0.1:8200/kriteria
+  - **Audit:** http://127.0.0.1:8200/audit. Per bahasa CV, sumber, dan format:
+    jumlah, persen per kategori, dan rata-rata skor. Juga kesepakatan sistem vs HR
+    (matriks kategori) dan sebaran tanda. Kelompok < 10 kandidat diberi peringatan
+    sampel kecil. Bahasa CV dideteksi kode dari teks tersamar (`screening/language.py`);
+    kandidat lama diisi ulang saat app start, tanpa LLM. Atribut sensitif tidak
+    dikumpulkan maupun diaudit (PRD 7).
   - **Hapus data kandidat** (bagian bawah halaman detail): ketik ulang ID
     kandidat, isi nama peninjau dan alasan. Menghapus semua tabel (termasuk data
     pribadi), cache LLM kandidat, dan CV-nya di `data/inbox/<lowongan>/diproses`
@@ -289,9 +295,10 @@ karena berisi data pribadi dan dokumen internal.
 ```
 screening/          pipeline: pdf_reader, docx_reader, pii, extract, assess, experience,
                     scoring, tool_evidence, interview, embed, notify, deletion, pipeline, db, config,
-                    e2e, stability
+                    language (deteksi bahasa CV), e2e, stability, results_export,
+                    language_bias (uji bias bahasa, hasil di evaluasi/uji_bahasa.json)
 app/                FastAPI: main (/ingest, /retensi/jalankan), inbox (/inbox/pindah),
-                    auth (login), dashboard, views
+                    auth (login), dashboard, views, audit (/audit)
 app/templates/      halaman dashboard (Jinja2)
 criteria/           kriteria lowongan (JSON)
 sql/schema.sql      skema database; data pribadi di skema `pribadi`

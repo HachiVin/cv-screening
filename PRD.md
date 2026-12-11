@@ -199,6 +199,15 @@ Pertanyaan tidak mengubah skor atau kategori.
 - Tidak dinilai: usia/tanggal lahir, jenis kelamin, agama, status pernikahan,
   foto, dan nama kampus.
 - Kasus ambigu tidak diputuskan otomatis: masuk Perlu ditinjau.
+- Audit (halaman /audit, di balik login): per kelompok bahasa CV, sumber
+  (form/folder), dan format (pdf/docx): jumlah kandidat, persen per kategori, dan
+  rata-rata skor; kesepakatan sistem vs keputusan HR terakhir (persen setuju vs
+  diubah, matriks kategori sistem × kategori akhir HR); dan jumlah kandidat per jenis
+  tanda. Kelompok dengan kurang dari 10 kandidat diberi peringatan "sampel terlalu
+  kecil untuk disimpulkan". Bahasa CV dideteksi kode (langdetect, seed tetap) dari
+  teks yang sudah disamarkan, disimpan di `kandidat.bahasa_cv`, dan tidak
+  memengaruhi skor. Atribut sensitif (bagian ini) tidak dikumpulkan, tidak ditebak,
+  dan tidak diaudit; alasannya tertulis di halaman itu.
 - HR bisa menyetujui, menolak, atau mengubah kategori; setiap keputusan HR
   dicatat beserta alasannya.
 - CV contoh dari perusahaan tidak di-commit ke repo.
