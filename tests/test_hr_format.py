@@ -59,3 +59,11 @@ def test_title_case_tidies_loose_dash_and_keeps_hyphenated_words() -> None:
     assert hr.title_case("drafter -testing") == "Drafter – Testing"
     assert hr.title_case("SEMI-SENIOR drafter") == "Semi-Senior Drafter"
     assert hr.title_case("QC - site") == "QC – Site"
+
+
+def test_empty_job_title_and_reason_capitalized() -> None:
+    assert hr.job_title(None) == hr.job_title("-") == hr.job_title(" ") == "Jabatan tidak tertulis"
+    assert hr.job_title("drafter- testing") == "Drafter – Testing"
+    assert hr.sentence_case("terlibat desain dan supervisi QC") == (
+        "Terlibat desain dan supervisi QC")  # fmt: skip
+    assert hr.sentence_case("") == "" and hr.sentence_case(None) == ""

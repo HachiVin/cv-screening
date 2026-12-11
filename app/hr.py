@@ -48,6 +48,20 @@ def title_case(text: str | None) -> str:
     return " ".join(words) or "-"
 
 
+NO_TITLE = "Jabatan tidak tertulis"
+
+
+def job_title(text: str | None) -> str:
+    """Jabatan untuk tampilan; kosong atau "-" menjadi "Jabatan tidak tertulis"."""
+    return NO_TITLE if (text or "").strip() in ("", "-") else title_case(text)
+
+
+def sentence_case(text: str | None) -> str:
+    """Huruf pertama kapital (tampilan saja), sisanya apa adanya."""
+    text = (text or "").strip()
+    return text[:1].upper() + text[1:]
+
+
 def _capitalize(word: str) -> str:
     first = next((i for i, c in enumerate(word) if c.isalpha()), 0)
     return word[:first] + word[first:].capitalize()

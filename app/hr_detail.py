@@ -15,9 +15,9 @@ from app.hr import (
     fmt_num,
     fmt_score,
     grouped_flags,
+    job_title,
     join_id,
     period_text,
-    title_case,
 )
 from screening.interview import (
     Context,
@@ -66,12 +66,12 @@ class Facts:
 
     @staticmethod
     def titles(jobs: list[JobRef]) -> str:
-        return join_id([title_case(j.jabatan) for j in jobs]) or "pekerjaan ini"
+        return join_id([job_title(j.jabatan) for j in jobs]) or "pekerjaan ini"
 
     @staticmethod
     def places(jobs: list[JobRef]) -> str:
         """'Interior Designer (Perusahaan A) dan Drafter (Perusahaan B)'."""
-        parts = [title_case(j.jabatan) + (f" ({j.perusahaan})" if j.perusahaan else "")
+        parts = [job_title(j.jabatan) + (f" ({j.perusahaan})" if j.perusahaan else "")
                  for j in jobs]  # fmt: skip
         return join_id(parts) or "pekerjaan ini"
 
@@ -98,7 +98,7 @@ def _job_cards(kind: str, flags: list[str], f: Facts) -> dict | None:
     if kind == "tanggal_proyek":
         years = join_id(sorted({y for x in flags for y in re.findall(r"\b(?:19|20)\d{2}\b",
                                     x.split("menyebut tahun")[-1])}))  # fmt: skip
-        spans = join_id([f"{title_case(j.jabatan)} ({period_text(j.mulai, j.selesai)})"
+        spans = join_id([f"{job_title(j.jabatan)} ({period_text(j.mulai, j.selesai)})"
                          for j in jobs])  # fmt: skip
         return _card(kind, f"CV menyebut proyek tahun {years} di {spans or titles}, di luar "
                      "periode kerjanya.", f"Di posisi {places}, proyek itu dikerjakan kapan, "
@@ -403,7 +403,7 @@ def profile_line(detail: dict, f: Facts) -> str:
     dated = [j for j in f.jobs if j.mulai]
     if dated:
         last = max(dated, key=_job_order)
-        parts.append(f"Posisi terakhir: {title_case(last.jabatan or '-')} "
+        parts.append(f"Posisi terakhir: {job_title(last.jabatan)} "
                      f"({period_text(last.mulai, last.selesai)})")  # fmt: skip
     education = highest_education((detail["ekstraksi"].get("data") or {}).get("education") or [])
     if education:

@@ -37,7 +37,8 @@ templates.env.filters.update(
     skor=hr.fmt_score,
     persen=hr.fmt_pct,
     angka=hr.fmt_num,
-    jabatan=hr.title_case,
+    jabatan=hr.job_title,
+    kalimat=hr.sentence_case,
     jenis_kerja=hr.job_type,
 )
 templates.env.globals["periode"] = hr.period_text

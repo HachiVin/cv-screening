@@ -103,7 +103,7 @@
             <td class="small nowrap">{{ periode(j.mulai, j.selesai) }}{% if j.jenis | jenis_kerja %}<br><span class="muted">{{ j.jenis | jenis_kerja }}</span>{% endif %}</td>
             <td class="num">{{ j.bulan }}</td>
             <td><span class="tag">{{ relevansi.get(j.label, '-') }}</span></td>
-            <td class="small">{{ j.alasan or '-' }}
+            <td class="small">{{ (j.alasan | kalimat) or '-' }}
               {% if j.kutipan %}
               <details class="more"><summary>Lihat bukti</summary>
                 {% if j.kutipan_ok %}<span class="quote">“{{ j.kutipan }}”</span>{% else %}<span class="quote-rejected">Bukti ini tidak ditemukan di teks CV: <s>“{{ j.kutipan }}”</s></span>{% endif %}
@@ -129,7 +129,7 @@
           <tr>
             <td>{{ c.nama }}</td>
             <td class="num total">{{ c.nilai }}</td>
-            <td class="small">{% if c.dibatalkan %}<span class="quote-rejected">Bukti tidak ditemukan di CV, nilai menjadi 0.</span> {% endif %}{{ c.alasan }}
+            <td class="small">{% if c.dibatalkan %}<span class="quote-rejected">Bukti tidak ditemukan di CV, nilai menjadi 0.</span> {% endif %}{{ c.alasan | kalimat }}
               {% if c.kutipan %}
               <details class="more"><summary>Lihat bukti</summary>
                 {% if c.dibatalkan %}<s class="quote">“{{ c.kutipan }}”</s>{% else %}<span class="quote">“{{ c.kutipan }}”</span>{% endif %}
