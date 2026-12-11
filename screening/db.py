@@ -66,11 +66,26 @@ class Repository(Protocol):
     def expired_candidates(self, days: int) -> list[int]: ...
     def candidates_without_language(self) -> list[tuple[int, str]]: ...
     def set_language(self, kandidat_id: int, bahasa: str) -> None: ...
+    def has_original_file(self, kandidat_id: int) -> bool: ...
+    def original_file(self, kandidat_id: int) -> bytes | None: ...
 
 
 def _plain(value: Any) -> Any:
     """Ubah ke struktur JSON biasa (sama seperti yang dikembalikan kolom json/jsonb)."""
     return json.loads(json.dumps(value, ensure_ascii=False, default=str))
+
+
+ORIGINAL_TABLE = "pribadi.berkas_cv"
+
+
+def _store_original(conn: Any, kandidat_id: int, data: bytes, nama_file: str) -> None:
+    """Simpan CV asli (semua jalur) di skema pribadi; ikut terhapus lewat CASCADE."""
+    conn.execute(
+        f"INSERT INTO {ORIGINAL_TABLE} (kandidat_id, berkas, nama_file) VALUES (%s, %s, %s) "
+        "ON CONFLICT (kandidat_id) DO UPDATE SET berkas = EXCLUDED.berkas, "
+        "nama_file = EXCLUDED.nama_file, disimpan_pada = now()",
+        (kandidat_id, data, nama_file),
+    )
 
 
 def result_rows(nama_file: str, result: PipelineResult) -> dict[str, dict]:
@@ -185,6 +200,7 @@ class PostgresRepository:
                 f"INSERT INTO {QUEUE_TABLE} (kandidat_id, berkas, nama_file) VALUES (%s, %s, %s)",
                 (row["id"], data, nama_file),
             )
+            _store_original(conn, row["id"], data, nama_file)
         return int(row["id"])
 
     def resubmit(self, kandidat_id: int, sumber: str, data: bytes, nama_file: str) -> None:
@@ -202,6 +218,7 @@ class PostgresRepository:
                 "diambil_pada = NULL, worker = NULL",
                 (kandidat_id, data, nama_file),
             )
+            _store_original(conn, kandidat_id, data, nama_file)
 
     def claim_job(self, worker: str) -> Job | None:
         """Ambil satu CV yang siap (FOR UPDATE SKIP LOCKED) dan tandai 'sedang diproses'."""
@@ -288,6 +305,24 @@ class PostgresRepository:
         """Simpan jejak langkah."""
         with self._connect() as conn:
             _insert_steps(conn, kandidat_id, steps)
+
+    # ------------------------------------------------------------ CV asli
+
+    def has_original_file(self, kandidat_id: int) -> bool:
+        """True bila CV asli kandidat tersimpan (tanpa memuat isinya)."""
+        with self._connect() as conn:
+            row = conn.execute(
+                f"SELECT 1 FROM {ORIGINAL_TABLE} WHERE kandidat_id = %s", (kandidat_id,)
+            ).fetchone()
+        return row is not None
+
+    def original_file(self, kandidat_id: int) -> bytes | None:
+        """Isi CV asli kandidat (None bila tidak tersimpan)."""
+        with self._connect() as conn:
+            row = conn.execute(
+                f"SELECT berkas FROM {ORIGINAL_TABLE} WHERE kandidat_id = %s", (kandidat_id,)
+            ).fetchone()
+        return bytes(row["berkas"]) if row else None
 
     # ------------------------------------------------------------ hapus data
 

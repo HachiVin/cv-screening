@@ -29,6 +29,7 @@ class MemoryRepo:
         self.decisions: list[dict] = []
         self.deletions: list[dict] = []  # audit_hapus
         self.queue: dict[int, dict] = {}  # pribadi.antrean
+        self.originals: dict[int, bytes] = {}  # pribadi.berkas_cv
         self._lock = threading.Lock()  # meniru FOR UPDATE SKIP LOCKED antar-thread
         self._clock = datetime(2026, 12, 10, 1, 0, tzinfo=UTC)
 
@@ -63,6 +64,7 @@ class MemoryRepo:
         return cid
 
     def _put(self, cid: int, data: bytes, nama_file: str) -> None:
+        self.originals[cid] = data
         self.queue[cid] = {
             "berkas": data,
             "nama_file": nama_file,
@@ -215,13 +217,20 @@ class MemoryRepo:
             "nama_file": (rows.get(PERSONAL_TABLE) or {}).get("nama_file"),
         }  # fmt: skip
 
+    def has_original_file(self, kandidat_id: int) -> bool:
+        return kandidat_id in self.originals
+
+    def original_file(self, kandidat_id: int) -> bytes | None:
+        return self.originals.get(kandidat_id)
+
     def delete_candidate(self, kandidat_id: int, oleh: str, alasan: str, jenis: str) -> bool:
         if not oleh.strip() or not alasan.strip() or jenis not in ("manual", "retensi"):
             raise ValueError("audit tidak valid")  # meniru CHECK di database
         cand = self.candidates.pop(kandidat_id, None)
         if cand is None:
             return False
-        for store in (self.rows, self.personal, self.results, self.steps, self.queue):
+        for store in (self.rows, self.personal, self.results, self.steps, self.queue,
+                      self.originals):  # fmt: skip
             store.pop(kandidat_id, None)
         self.decisions = [d for d in self.decisions if d["kandidat_id"] != kandidat_id]
         self.deletions.append({

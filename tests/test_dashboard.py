@@ -530,3 +530,25 @@ def test_decision_form_has_no_default_and_remembers_reviewer(app_client) -> None
     assert "Tunda, perlu info tambahan" in client.get("/?tab=semua").text
     login(client, HR_USER, HR_PASSWORD)  # sesi baru: nama peninjau tidak terbawa
     assert 'value="Sari Wulan"' not in client.get("/kandidat/1").text
+
+
+def test_original_cv_behind_login_from_storage(app_client) -> None:
+    client, repo = app_client
+    detail = client.get("/kandidat/1").text
+    assert 'href="/kandidat/1/cv"' in detail and "Lihat CV asli" in detail
+    response = client.get("/kandidat/1/cv")
+    assert response.status_code == 200 and response.content == repo.originals[1]
+    assert response.headers["content-type"] == "application/pdf"
+    assert response.headers["x-content-type-options"] == "nosniff"
+    assert 'filename="cv-kandidat-1.pdf"' in response.headers["content-disposition"]
+    anonymous = TestClient(client.app).get("/kandidat/1/cv", follow_redirects=False)
+    assert anonymous.status_code in (302, 303, 307) and b"%PDF" not in anonymous.content
+    assert client.get("/kandidat/1/cv?path=../../.env").content == repo.originals[1]
+    assert client.get("/kandidat/99/cv").status_code == 404
+
+
+def test_original_cv_deleted_with_candidate(app_client) -> None:
+    client, repo = app_client
+    data = {"konfirmasi_id": "1", "oleh": "Sari", "alasan": "permintaan kandidat"}
+    assert client.post("/kandidat/1/hapus", data=data, follow_redirects=False).status_code == 303
+    assert 1 not in repo.originals and client.get("/kandidat/1/cv").status_code == 404

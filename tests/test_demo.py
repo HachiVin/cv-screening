@@ -139,3 +139,11 @@ def test_demo_search_matches_label_only(demo_app) -> None:
     exported = client.get("/ekspor.csv?cari=Rina").text.strip().splitlines()
     assert len(exported) == 1  # hanya header
     assert "Kandidat 3" in client.get("/ekspor.csv?cari=kandidat%203").text
+
+
+def test_original_cv_hidden_in_demo_mode(demo_app) -> None:
+    client, repo, _ = demo_app
+    assert repo.has_original_file(1)  # tersimpan, tetapi tidak ditampilkan
+    assert "Lihat CV asli" not in client.get("/kandidat/1").text
+    assert "/kandidat/1/cv" not in client.get("/kandidat/1").text
+    assert client.get("/kandidat/1/cv").status_code == 404

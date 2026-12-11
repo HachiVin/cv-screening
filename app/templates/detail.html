@@ -41,6 +41,7 @@
   </div>
   <div class="btn-row">
     <a class="btn btn-primary" href="#keputusan">Beri keputusan</a>
+    {% if cv_asli %}<a class="btn btn-secondary" href="/kandidat/{{ kandidat.id }}/cv" target="_blank" rel="noopener">Lihat CV asli</a>{% endif %}
     <a class="btn btn-secondary" href="/">Kembali ke daftar</a>
   </div>
 </section>

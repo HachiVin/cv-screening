@@ -19,6 +19,7 @@ from app.audit import audit_view
 from app.auth import last_reviewer, remember_reviewer, require_csrf, require_same_origin
 from screening.db import RUNNING
 from screening.deletion import delete_candidate_data
+from screening.docx_reader import detect_format
 from screening.scoring import SCORING_VERSION
 
 router = APIRouter()
@@ -89,6 +90,30 @@ def detail(request: Request, kandidat_id: int):
     return _render_detail(request, kandidat_id)
 
 
+CV_TYPES = {
+    "pdf": ("application/pdf", "inline"),
+    "docx": ("application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+             "attachment"),
+}  # fmt: skip
+
+
+@router.get("/kandidat/{kandidat_id}/cv")
+def original_cv(request: Request, kandidat_id: int) -> Response:
+    """CV asli dari penyimpanan app (pribadi.berkas_cv), dicari dari ID kandidat saja,
+    bukan dari path kiriman pengguna. Tidak tersedia dalam mode demo."""
+    if _demo(request):
+        raise HTTPException(404, "CV asli tidak ditampilkan dalam mode demo")
+    data = _repo(request).original_file(kandidat_id)
+    kind = detect_format(data) if data else None
+    if kind not in CV_TYPES:
+        raise HTTPException(404, "CV asli tidak tersimpan")
+    media_type, disposition = CV_TYPES[kind]
+    return Response(data, media_type=media_type, headers={
+        "Content-Disposition": f'{disposition}; filename="cv-kandidat-{kandidat_id}.{kind}"',
+        "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff",
+    })  # fmt: skip
+
+
 @router.post("/kandidat/{kandidat_id}/keputusan",
              dependencies=[Depends(require_same_origin), Depends(require_csrf)])  # fmt: skip
 async def decide(request: Request, kandidat_id: int):
@@ -142,7 +167,9 @@ def _render_detail(request: Request, kandidat_id: int, errors: list[str] | None 
     if detail_data is None:
         raise HTTPException(404, "kandidat tidak ditemukan")
     reviewer = last_reviewer(request)
+    show_cv = not _demo(request) and _repo(request).has_original_file(kandidat_id)
     context = {**views.detail_view(detail_data), **hr_detail.detail_extras(detail_data),
+               "cv_asli": show_cv,
                "errors": errors or [], "form": {"oleh": reviewer, **(form or {})},
                "hapus_errors": hapus_errors or [],
                "hapus_form": {"oleh": reviewer, **(hapus_form or {})}}  # fmt: skip

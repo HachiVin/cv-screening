@@ -6,6 +6,7 @@ Dijalankan hanya bila TEST_DATABASE_URL diisi dan menunjuk database KHUSUS uji
 
 from __future__ import annotations
 
+import hashlib
 import os
 from datetime import timedelta
 from pathlib import Path
@@ -22,8 +23,8 @@ from tests.test_assess import CV
 
 URL = os.getenv("TEST_DATABASE_URL", "")
 ROOT = Path(__file__).resolve().parents[1]
-TABLES = ("pribadi.data_pribadi", "ekstraksi", "penilaian", "skor", "keputusan_hr",
-          "jejak_langkah")  # fmt: skip
+TABLES = ("pribadi.data_pribadi", "pribadi.berkas_cv", "ekstraksi", "penilaian", "skor",
+          "keputusan_hr", "jejak_langkah")  # fmt: skip
 
 pytestmark = pytest.mark.skipif(
     not URL.rsplit("/", 1)[-1].split("?")[0].endswith("_test"),
@@ -90,3 +91,16 @@ def test_retention_sql(pg) -> None:
     assert run_retention(repo, FileLocations(), 30) == [1]
     assert set(counts(repo, 1).values()) == {0} and counts(repo, 2)["kandidat"] == 1
     assert not repo.delete_candidate(1, "sistem", "ulang", "retensi")  # sudah tidak ada
+
+
+def test_original_cv_kept_for_every_source_and_served_from_storage(pg) -> None:
+    client, repo = pg
+    pdf = repo.original_file(1)
+    with repo._connect() as conn:
+        expected = conn.execute("SELECT file_sha256 FROM kandidat WHERE id = 1").fetchone()
+    assert repo.has_original_file(1) and pdf is not None  # jalur form
+    assert hashlib.sha256(pdf).hexdigest() == expected["file_sha256"]
+    response = client.get("/kandidat/1/cv")
+    assert response.status_code == 200 and response.content == pdf
+    assert response.headers["content-type"] == "application/pdf"
+    assert client.get("/kandidat/99/cv").status_code == 404

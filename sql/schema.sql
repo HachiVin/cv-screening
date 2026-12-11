@@ -144,7 +144,7 @@ ALTER TABLE kandidat ALTER COLUMN status SET DEFAULT 'antre';
 
 -- Berkas CV yang menunggu atau sedang diproses. Di skema `pribadi` karena memuat CV asli
 -- dan nama file. Baris dihapus dalam transaksi yang sama dengan penyimpanan hasil (selesai
--- atau gagal permanen), jadi berkas tidak disimpan lebih lama dari yang perlu.
+-- atau gagal permanen). Salinan untuk HR disimpan di pribadi.berkas_cv (di bawah).
 -- Worker mengambil baris dengan SELECT ... FOR UPDATE SKIP LOCKED: dua worker tidak
 -- pernah mendapat CV yang sama, dan antrean tetap ada setelah restart.
 CREATE TABLE IF NOT EXISTS pribadi.antrean (
@@ -159,3 +159,13 @@ CREATE TABLE IF NOT EXISTS pribadi.antrean (
 );
 CREATE INDEX IF NOT EXISTS antrean_siap ON pribadi.antrean (tersedia_pada, kandidat_id)
     WHERE diambil_pada IS NULL;
+
+-- CV asli dari semua jalur (form dan folder), untuk tombol "Lihat CV asli" di dashboard
+-- (hanya di balik login, tidak dalam mode demo). Di skema `pribadi`; ikut terhapus oleh
+-- hapus data dan retensi lewat ON DELETE CASCADE dari kandidat.
+CREATE TABLE IF NOT EXISTS pribadi.berkas_cv (
+    kandidat_id    bigint PRIMARY KEY REFERENCES kandidat(id) ON DELETE CASCADE,
+    berkas         bytea NOT NULL,
+    nama_file      text NOT NULL,
+    disimpan_pada  timestamptz NOT NULL DEFAULT now()
+);

@@ -262,6 +262,11 @@ Pertanyaan tidak mengubah skor atau kategori.
 
 - Nama, email, HP, alamat, dan tanggal lahir disamarkan sebelum teks keluar ke
   LLM. Data asli disimpan terpisah dan hanya tampil di dashboard HR.
+- CV asli dari semua jalur (form dan folder) disimpan di skema `pribadi`
+  (`pribadi.berkas_cv`). Hanya bisa dibuka di balik login (tombol "Lihat CV asli"
+  di detail kandidat; berkas dicari dari ID kandidat, bukan dari path kiriman
+  pengguna), tidak ditampilkan dalam mode demo, dan ikut terhapus oleh hapus data
+  serta retensi.
 - Deteksi nama: sebuah baris (di baris teratas, atau berlabel Nama/Name) hanya
   dianggap nama bila lolos validasi: 1–4 kata; tiap kata berhuruf awal kapital atau
   seluruhnya kapital (partikel seperti "bin" boleh huruf kecil); tanpa angka; bukan
@@ -288,7 +293,7 @@ Pertanyaan tidak mengubah skor atau kategori.
 - CV contoh dari perusahaan tidak di-commit ke repo.
 - Hapus data kandidat: HR menghapus dari halaman detail dengan mengetik ulang
   ID kandidat, nama peninjau, dan alasan. Yang dihapus: semua tabel (termasuk
-  pribadi.data_pribadi, hasil penilaian, keputusan HR, jejak langkah), cache
+  pribadi.data_pribadi, pribadi.berkas_cv, hasil penilaian, keputusan HR, jejak langkah), cache
   LLM kandidat, dan berkas CV-nya di `data/inbox/<lowongan>/diproses` dan
   `gagal`. Yang tersisa hanya audit tanpa data pribadi: ID kandidat, lowongan,
   waktu, peninjau, alasan, jenis (manual/retensi).
