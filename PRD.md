@@ -30,10 +30,12 @@ Masuk:
   - Dikirim untuk Shortlist, Perlu ditinjau, Tidak lolos yang bertanda
     "gerbang di ambang batas", dan CV yang gagal diproses. Tidak lolos biasa
     tidak dikirim.
-  - Isi: nama, lowongan, kategori, skor, tanda (tanpa konfirmasi rutin), satu
-    alasan utama, maksimal 3 pertanyaan wawancara yang disarankan (5.4), dan
-    tautan detail di dashboard. Tanpa email, telepon, alamat,
-    maupun tautan pribadi.
+  - Isi (bahasa HR, teks dari fungsi yang sama dengan dashboard): kategori dan
+    nama, lowongan dan skor, profil singkat, alasan kategori (1 kalimat), maks. 3
+    label "Perlu dikonfirmasi" (lalu "+N lainnya"; tanpa konfirmasi rutin), saran
+    tindakan, dan tautan detail di dashboard. Tidak memuat pertanyaan wawancara
+    (hanya di dashboard dan CSV). Tanpa email, telepon, alamat, maupun tautan
+    pribadi.
   - Gagal diproses: maksimal 1 pesan per kandidat. Kuota LLM (429) bukan
     kegagalan: CV dikembalikan ke antrean dengan jeda sesuai Retry-After, dan baru
     dinotifikasi bila gagal permanen setelah `MAKS_PERCOBAAN` (bawaan 5) percobaan.
@@ -242,9 +244,8 @@ maks. 2 kompetensi bernilai terendah), klaim tidak sesuai, tanggal proyek di lua
 kutipan tidak ditemukan, status pendidikan, perkiraan lulus sudah lewat, periode
 hanya tahun, dan
 ketersediaan bergabung. Pertanyaan tampil di halaman detail dan kolom CSV
-`pertanyaan_wawancara`. Notifikasi DingTalk memuat maksimal 3 pertanyaan:
-satu per jenis lebih dulu sesuai urutan di atas, lalu sisanya, tanpa konfirmasi
-rutin (ketersediaan bergabung).
+`pertanyaan_wawancara`. Notifikasi DingTalk tidak memuat pertanyaan wawancara;
+pertanyaan hanya tampil di dashboard dan CSV.
 Pertanyaan tidak mengubah skor atau kategori.
 
 ## 6. Aturan perhitungan

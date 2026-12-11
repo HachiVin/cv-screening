@@ -234,3 +234,55 @@ def test_shortlist_with_graduation_passed_asks_for_diploma() -> None:
     ]
     for lines in (extras["ringkasan"]["tindakan"],):
         assert not any("belum tertulis" in line for line in lines)
+
+
+BORDER = "gerbang di ambang batas: gerbang pengalaman menjadi Perlu ditinjau bila ..."
+EXP_OK = {"status": "Lolos", "alasan": "relevan 30 bulan"}
+EXP_FAIL = {"status": "Gugur", "alasan": "relevan 7 bulan, relevan + sebagian 20"}
+NOTICE_CASES = [
+    ("Shortlist", EXP_OK, [], 82.0, "Shortlist · Rina Rekaan", "mencapai batas Shortlist (70)."),
+    ("Perlu ditinjau", EXP_REVIEW, REVIEW_FLAGS, 64.0, "Perlu ditinjau · Rina Rekaan",
+     "sehingga perlu ditinjau HR."),
+    ("Tidak lolos", EXP_FAIL, [BORDER], 43.6, "Tidak lolos, perlu dicek · Rina Rekaan",
+     "di bawah syarat 24 bulan."),
+]  # fmt: skip
+
+
+def notice_detail(category: str, exp: dict, flags: list[str], total: float) -> dict:
+    detail = make_detail(category, {"jurusan": MAJOR_OK, "pengalaman": exp}, flags, total)
+    detail["kandidat"] = {"id": 3}
+    detail["pribadi"] = {"nama": ["Rina Rekaan"], "nama_file": "CV Sample 3.pdf"}
+    return detail
+
+
+def test_notification_per_category_uses_dashboard_text() -> None:
+    from app.worker import stored_notice
+    from screening.notify import render_markdown
+
+    for category, exp, flags, total, title, reason_end in NOTICE_CASES:
+        detail = notice_detail(category, exp, flags, total)
+        page = hr_detail.detail_extras(detail)
+        message = render_markdown(stored_notice(detail, demo=False), "http://d")["markdown"]
+        lines = [x for x in message["text"].split("\n") if x.strip()]
+        assert message["title"] == title and lines[0] == f"#### {title}"
+        assert len(lines) <= 8 and lines[1].startswith("Junior Architect · skor ")
+        assert "," in lines[1] and "." not in lines[1]  # format Indonesia
+        assert lines[2] == f"**Profil:** {page['profil']}"
+        kenapa = lines[3].removeprefix("**Kenapa:** ")
+        assert kenapa in page["alasan_hr"] and kenapa.endswith(reason_end)
+        assert lines[-2] == f"**Saran:** {' '.join(page['ringkasan']['tindakan'])}"
+        assert lines[-1] == "[Lihat detail di dashboard](http://d/kandidat/3)"
+        for term in ("gerbang", "sebagian", "ambang", "komponen", "poin", "#", "s.d.", "?"):
+            assert term not in "\n".join(lines[1:]).replace("#### ", ""), (category, term)
+
+
+def test_notification_in_demo_mode_hides_name_and_company() -> None:
+    from app.worker import stored_notice
+    from screening.notify import render_markdown
+
+    detail = notice_detail("Perlu ditinjau", EXP_REVIEW, REVIEW_FLAGS, 64.0)
+    detail["ekstraksi"]["data"]["experiences"][0]["jabatan"] = "Studio Rekaan Satu Staff"
+    message = render_markdown(stored_notice(detail, demo=True), "http://d")["markdown"]
+    text = message["title"] + message["text"]
+    assert message["title"] == "Perlu ditinjau · Kandidat 3"
+    assert "Rina" not in text and "Rekaan" not in text and "Perusahaan A" in text

@@ -19,13 +19,20 @@ import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from app.demo import DemoMask, anonymize_notice
+from app.demo import DemoMask, anonymize_notice, mask_for_detail
+from app.hr import failure_text
+from app.hr_detail import notification_text
 from app.inbox import InboxFileError, move_file
 from app.views import display_name
 from screening.db import Job
 from screening.extract import DeadlineExceededError, QuotaExceededError, RequestTooLargeError
-from screening.interview import jobs_from_result, suggest_questions, top_questions
-from screening.notify import FAILURE_STEP, NotificationQueue, failure_notice, success_notice
+from screening.notify import (
+    FAILURE_STEP,
+    Notice,
+    NotificationQueue,
+    failure_notice,
+    success_notice,
+)
 from screening.pipeline import (
     InvalidPdfError,
     NeedsOcrError,
@@ -178,19 +185,22 @@ def _succeed(
 ) -> None:  # fmt: skip
     state.repo.save_success(job.kandidat_id, job.nama_file, result)
     state.repo.save_steps(job.kandidat_id, [*steps, *_move_inbox_file(state, job, "diproses")])
-    score = result.score
-    jobs = jobs_from_result(result.extraction.data.experiences,
-                            [x.label for x in result.assessment.labels])  # fmt: skip
-    names = {k.id: k.nama for k in ctx.criteria.kompetensi}
-    values = {c.id: c.nilai for c in result.assessment.competencies}
-    questions = top_questions(suggest_questions(score.flags, jobs, names, values))
-    notice = success_notice(
-        job.kandidat_id, display_name(result.masked.found.names), ctx.criteria.lowongan,
-        score.total, score.category, score.flags, score.reasons, questions,
-    )  # fmt: skip
-    if state.demo:
-        notice = anonymize_notice(notice, _demo_mask(job, result))
+    detail = state.repo.get_candidate(job.kandidat_id)
+    notice = stored_notice(detail, state.demo) if detail else None
     notifications.submit(job.kandidat_id, notice)
+
+
+def stored_notice(detail: dict, demo: bool) -> Notice | None:
+    """Notifikasi dari hasil TERSIMPAN, dengan teks yang sama dengan dashboard
+    (hr_detail.notification_text); dalam mode demo disamarkan seperti dashboard."""
+    score = detail["skor"]
+    hr_text = notification_text(detail)
+    notice = success_notice(
+        detail["kandidat"]["id"], display_name((detail.get("pribadi") or {}).get("nama")),
+        detail["kriteria"].lowongan, float(score["total"]), score["kategori"], score["tanda"],
+        hr_text,
+    )  # fmt: skip
+    return anonymize_notice(notice, mask_for_detail(detail)) if demo else notice
 
 
 def _demo_mask(job: Job, result: PipelineResult | None = None) -> DemoMask:
@@ -214,8 +224,8 @@ def _fail(
     error = f"{type(exc).__name__}: {exc}"
     moved = _move_inbox_file(state, job, "gagal")
     state.repo.save_failure(job.kandidat_id, error, [*steps, *moved])
-    reason = failure_reason(error) or INTERNAL_REASON
-    notice = failure_notice(job.kandidat_id, job.nama_file, vacancy, reason)
+    reason, advice = failure_text(error)
+    notice = failure_notice(job.kandidat_id, job.nama_file, vacancy, reason, advice)
     if state.demo:
         notice = anonymize_notice(notice, _demo_mask(job))
     notifications.submit(job.kandidat_id, notice)

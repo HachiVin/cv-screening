@@ -280,13 +280,29 @@ def score_sentence(f: Facts) -> str:
     return text
 
 
+GATE_SENTENCES = {"jurusan": major_sentence, "pengalaman": experience_sentence}
+
+
 def category_reason(f: Facts) -> str:
     """ "Alasan kategori" sebagai kalimat biasa."""
     gates = f.skor["gerbang"]
-    parts = [major_sentence(gates["jurusan"], f)] if "jurusan" in gates else []
-    if "pengalaman" in gates:
-        parts.append(experience_sentence(gates["pengalaman"], f))
+    parts = [GATE_SENTENCES[n](gates[n], f) for n in GATE_SENTENCES if n in gates]
     return " ".join(parts + [score_sentence(f)])
+
+
+def key_sentence(f: Facts) -> str:
+    """SATU kalimat dari alasan kategori yang paling menentukan (untuk notifikasi):
+    syarat wajib yang tidak terpenuhi/perlu ditinjau, selain itu posisi skor."""
+    gates, kind = f.skor["gerbang"], f.skor["kategori"]
+    by_status = {s: [n for n in GATE_SENTENCES if gates.get(n, {}).get("status") == s]
+                 for s in (FAIL, REVIEW)}  # fmt: skip
+    if kind == REJECT and by_status[FAIL]:
+        name = by_status[FAIL][0]
+        return GATE_SENTENCES[name](gates[name], f)
+    if kind == CAT_REVIEW and by_status[REVIEW] and f.skor["total"] < thresholds(f)[1]:
+        name = by_status[REVIEW][0]
+        return GATE_SENTENCES[name](gates[name], f)
+    return _score_position(f)
 
 
 def gate_rows(f: Facts) -> list[dict]:
@@ -414,6 +430,17 @@ def profile_line(detail: dict, f: Facts) -> str:
 def quick_summary(f: Facts, cards: list[dict]) -> dict:
     return {"kekuatan": strengths(f), "konfirmasi": [c["judul"] for c in cards][:3],
             "tindakan": actions(f, cards)}  # fmt: skip
+
+
+def notification_text(detail: dict) -> dict:
+    """Teks notifikasi DingTalk dari fungsi yang SAMA dengan halaman detail: profil,
+    satu kalimat alasan, label "Perlu dikonfirmasi" (semua; dipotong saat disusun), dan
+    saran tindakan. Tanpa pertanyaan wawancara."""
+    f = Facts(detail, detail["kriteria"])
+    cards = confirm_cards(f.skor["tanda"], f)
+    return {"profil": profile_line(detail, f), "alasan": key_sentence(f),
+            "konfirmasi": [c["judul"] for c in cards],
+            "saran": " ".join(actions(f, cards))}  # fmt: skip
 
 
 def detail_extras(detail: dict) -> dict:

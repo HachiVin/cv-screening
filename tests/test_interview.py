@@ -170,18 +170,12 @@ def test_top_three_takes_one_per_kind_first() -> None:
     assert "Drafter 1" in top[2] and len(top) == 3
 
 
-def test_dingtalk_message_lists_at_most_three_questions() -> None:
-    questions = [f"Pertanyaan {i}?" for i in range(1, 6)]
+def test_dingtalk_message_has_no_interview_questions() -> None:
+    hr = {"profil": "p", "alasan": "a.", "konfirmasi": ["Pendidikan belum selesai"], "saran": "s"}
     notice = success_notice(7, "Rina", "Junior Architect", 64.0, REVIEW,
-                            ["status pendidikan: masih kuliah (Arsitektur)"], ["x"],
-                            questions)  # fmt: skip
+                            ["status pendidikan: masih kuliah (Arsitektur)"], hr)  # fmt: skip
     text = render_markdown(notice, "http://dashboard.test")["markdown"]["text"]
-    assert "Pertanyaan wawancara yang disarankan" in text
-    assert "1. Pertanyaan 1?" in text and "3. Pertanyaan 3?" in text
-    assert "Pertanyaan 4?" not in text
-    empty = success_notice(7, "Rina", "Junior Architect", 64.0, REVIEW, ["x"], ["x"])
-    text = render_markdown(empty, "http://dashboard.test")["markdown"]["text"]
-    assert "Pertanyaan wawancara" not in text
+    assert "Pertanyaan" not in text and "?" not in text  # PRD 5.4: hanya dashboard dan CSV
 
 
 def test_jobs_from_stored_rows() -> None:

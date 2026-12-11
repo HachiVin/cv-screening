@@ -106,6 +106,31 @@ GATE_NAMES = {"pengalaman": "Pengalaman desain & konstruksi", "jurusan": "Jurusa
 GATE_STATUS = {PASS: "Terpenuhi", REVIEW: "Perlu ditinjau", FAIL: "Tidak terpenuhi"}
 TOOL_STATUS = {EXPERIENCE: "Dipakai di pekerjaan", SKILL: "Hanya di daftar skill",
                ABSENT: "Tidak disebut"}  # fmt: skip
+# CV gagal diproses, untuk HR: (kenapa gagal, saran). Kunci = nama jenis error.
+RESEND_LATER = "Kirim ulang CV yang sama lewat form lamaran beberapa saat lagi."
+FAILURE_TEXT = {
+    "InvalidPdfError": ("Berkas tidak bisa dibaca.",
+                        "Minta kandidat mengirim ulang CV dalam PDF."),
+    "UnsupportedFormatError": ("Format berkas tidak didukung (hanya PDF atau DOCX).",
+                               "Minta kandidat mengirim ulang CV dalam PDF."),
+    "NeedsOcrError": ("CV berupa gambar dan teksnya tidak terbaca.",
+                      "Minta kandidat mengirim CV dalam PDF yang teksnya bisa dipilih."),
+    "RequestTooLargeError": ("CV terlalu panjang untuk dinilai otomatis.",
+                             "Tinjau CV secara manual di berkas aslinya."),
+    "QuotaExceededError": ("Layanan penilaian sedang penuh, CV belum sempat dinilai.",
+                           RESEND_LATER),
+    "AttemptsExhaustedError": ("Pemrosesan CV berulang kali terhenti.", RESEND_LATER),
+    "DeadlineExceededError": ("Penilaian CV melebihi batas waktu.", RESEND_LATER),
+}  # fmt: skip
+FAILURE_DEFAULT = ("Terjadi kesalahan sistem saat memproses CV.",
+                   "Kirim ulang CV; bila gagal lagi, hubungi tim teknis.")  # fmt: skip
+
+
+def failure_text(error: str | None) -> tuple[str, str]:
+    """(kenapa gagal, saran) dalam bahasa HR dari kolom error "NamaKelas: pesan"."""
+    return FAILURE_TEXT.get((error or "").split(":", 1)[0], FAILURE_DEFAULT)
+
+
 GROUP_LABELS = {"form": "Form", "folder": "Folder", "pdf": "PDF", "docx": "DOCX"}
 QUEUE_STATUS = {"antre": "Menunggu", "sedang diproses": "Sedang diproses",
                 "gagal": "Gagal diproses"}  # fmt: skip

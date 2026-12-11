@@ -6,9 +6,12 @@ Notifikasi gagal maksimal 1 per kandidat (langkah `notifikasi_gagal` berstatus o
 untuk 429 baru dikirim bila CV gagal permanen setelah MAKS_PERCOBAAN (diputuskan
 worker di app/worker.py, bukan n8n).
 
-Isi pesan: nama, lowongan, kategori, skor, tanda (tanpa konfirmasi rutin), satu
-alasan utama, dan tautan detail dashboard. Tidak ada email, telepon, alamat, atau
-tautan pribadi; sisa pola kontak di teks dibersihkan sekali lagi sebelum dikirim.
+Isi pesan (maks. 8 baris, bahasa HR): kategori dan nama, lowongan dan skor, profil
+singkat, alasan kategori (1 kalimat), maks. 3 label "Perlu dikonfirmasi" (+N lainnya),
+saran tindakan, dan tautan dashboard. Teks HR dibuat oleh fungsi yang sama dengan
+dashboard (app/hr_detail.notification_text); modul ini hanya menyusunnya. Tidak ada
+pertanyaan wawancara, email, telepon, alamat, atau tautan pribadi; sisa pola kontak
+di teks dibersihkan sekali lagi sebelum dikirim.
 
 URL webhook dan secret tidak pernah dicetak atau ditulis ke log/jejak langkah:
 catatan kegagalan hanya berisi kode (errcode DingTalk, status HTTP, atau nama jenis
@@ -33,7 +36,7 @@ from dataclasses import dataclass, field
 
 from screening.pii import EMAIL_RE, LINK_RE, PHONE_RE
 from screening.pipeline import StepLog
-from screening.scoring import CAT_REVIEW, REJECT, SHORTLIST, is_routine_flag
+from screening.scoring import CAT_REVIEW, REJECT, SHORTLIST
 
 log = logging.getLogger(__name__)
 
@@ -62,19 +65,24 @@ class DingTalkConfig:
         return bool(self.webhook_url.strip() and self.secret.strip())
 
 
+MAX_LABELS = 3  # label "Perlu dikonfirmasi" yang ditulis; sisanya "+N lainnya"
+
+
 @dataclass(frozen=True)
 class Notice:
-    """Isi satu notifikasi, sudah tanpa data kontak."""
+    """Isi satu notifikasi dalam bahasa HR, sudah tanpa data kontak."""
 
     kandidat_id: int
-    nama: str
+    nama: str  # nama kandidat; untuk CV gagal: nama berkas
     lowongan: str
     kategori: str
     skor: float | None
-    tanda: list[str]
-    alasan: str
+    alasan: str  # 1 kalimat alasan kategori; untuk CV gagal: kenapa gagal
+    profil: str = ""
+    konfirmasi: list[str] = field(default_factory=list)  # label "Perlu dikonfirmasi"
+    saran: str = ""
+    perlu_dicek: bool = False  # Tidak lolos bertanda gerbang di ambang batas
     gagal: bool = False  # True: CV gagal diproses
-    pertanyaan: list[str] = field(default_factory=list)  # maks. 3, dari template
 
     @property
     def step(self) -> str:
@@ -91,30 +99,27 @@ def should_notify(category: str, flags: list[str]) -> bool:
     return category == REJECT and any(BORDERLINE_MARKER in f.lower() for f in flags)
 
 
-def main_reason(reasons: list[str]) -> str:
-    """Alasan utama: gerbang pertama yang tidak lolos, selain itu komponen terlemah."""
-    for reason in reasons:
-        if reason.startswith("gerbang ") and ": Lolos" not in reason:
-            return reason
-    return reasons[-1] if reasons else "-"
-
-
 def success_notice(
     kandidat_id: int, nama: str, lowongan: str, score_total: float, category: str,
-    flags: list[str], reasons: list[str], questions: list[str] | None = None,
+    flags: list[str], hr: dict,
 ) -> Notice | None:  # fmt: skip
-    """Notifikasi untuk hasil penilaian, atau None bila kategori tidak dikirim."""
+    """Notifikasi untuk hasil penilaian, atau None bila kategori tidak dikirim.
+    `hr`: profil, alasan, konfirmasi, saran (teks dashboard, hr_detail.notification_text)."""
     if not should_notify(category, flags):
         return None
-    special = [f for f in flags if not is_routine_flag(f)]
-    return Notice(kandidat_id, nama, lowongan, category, score_total, special,
-                  main_reason(reasons), pertanyaan=list(questions or [])[:3])  # fmt: skip
+    return Notice(
+        kandidat_id, nama, lowongan, category, score_total, hr.get("alasan", ""),
+        profil=hr.get("profil", ""), konfirmasi=list(hr.get("konfirmasi", [])),
+        saran=hr.get("saran", ""), perlu_dicek=category == REJECT,
+    )  # fmt: skip
 
 
-def failure_notice(kandidat_id: int, nama_file: str, lowongan: str, alasan: str) -> Notice:
-    """Notifikasi untuk CV yang gagal diproses. Nama kandidat belum terbaca, jadi kolom
-    `nama` berisi nama berkas dan ditampilkan sebagai "Berkas"."""
-    return Notice(kandidat_id, nama_file or "-", lowongan, FAILED, None, [], alasan, gagal=True)
+def failure_notice(kandidat_id: int, nama_file: str, lowongan: str, alasan: str,
+                   saran: str = "") -> Notice:  # fmt: skip
+    """Notifikasi untuk CV yang gagal diproses: berkas apa, kenapa gagal, dan saran.
+    Nama kandidat belum terbaca, jadi kolom `nama` berisi nama berkas."""
+    return Notice(kandidat_id, nama_file or "-", lowongan, FAILED, None, alasan, saran=saran,
+                  gagal=True)  # fmt: skip
 
 
 # ---------------------------------------------------------------- pesan
@@ -128,38 +133,47 @@ def scrub_contacts(text: str) -> str:
 
 
 def message_title(notice: Notice) -> str:
-    """Judul pesan. Tidak lolos yang dikirim selalu bertanda gerbang di ambang batas."""
+    """Judul pesan: "<Kategori> · <Nama>". Tidak lolos yang dikirim selalu bertanda
+    gerbang di ambang batas, jadi ditulis "Tidak lolos, perlu dicek"."""
     if notice.gagal:
-        return f"CV gagal diproses: {notice.nama}"
-    if notice.kategori == REJECT:
-        return f"CV Tidak lolos, perlu dicek: {notice.nama}"
-    return f"CV {notice.kategori}: {notice.nama}"
+        return f"{FAILED} · {notice.nama}"
+    if notice.perlu_dicek:
+        return f"Tidak lolos, perlu dicek · {notice.nama}"
+    return f"{notice.kategori} · {notice.nama}"
+
+
+def score_text(value: float | None) -> str:
+    """Skor format Indonesia, 1 desimal dengan koma (49,9)."""
+    return "-" if value is None else f"{value:.1f}".replace(".", ",")
+
+
+def labels_text(labels: list[str]) -> str:
+    """Maks. 3 label, lalu "(+N lainnya)"."""
+    if not labels:
+        return "tidak ada"
+    rest = len(labels) - MAX_LABELS
+    return ", ".join(labels[:MAX_LABELS]) + (f" (+{rest} lainnya)" if rest > 0 else "")
+
+
+def message_lines(notice: Notice) -> list[str]:
+    """Baris isi pesan (tanpa judul dan tautan)."""
+    if notice.gagal:
+        lines = [f"**Berkas:** {notice.nama} · {notice.lowongan}",
+                 f"**Kenapa:** {notice.alasan}"]  # fmt: skip
+    else:
+        lines = [f"{notice.lowongan} · skor {score_text(notice.skor)}",
+                 f"**Profil:** {notice.profil}", f"**Kenapa:** {notice.alasan}",
+                 f"**Perlu dikonfirmasi:** {labels_text(notice.konfirmasi)}"]  # fmt: skip
+    return lines + ([f"**Saran:** {notice.saran}"] if notice.saran else [])
 
 
 def render_markdown(notice: Notice, dashboard_url: str) -> dict:
-    """Badan JSON pesan markdown DingTalk."""
+    """Badan JSON pesan markdown DingTalk (maks. 8 baris)."""
     title = message_title(notice)
-    skor = f"{notice.skor:.1f}" if notice.skor is not None else "-"
-    tanda = "\n".join(f"  - {f}" for f in notice.tanda) if notice.tanda else "  - tidak ada"
     link = f"{dashboard_url.rstrip('/')}/kandidat/{notice.kandidat_id}"
-    body = scrub_contacts(
-        f"#### {title}\n\n"
-        f"- **{'Berkas' if notice.gagal else 'Nama'}:** {notice.nama}\n"
-        f"- **Lowongan:** {notice.lowongan}\n"
-        f"- **Kategori:** {notice.kategori}\n"
-        f"- **Skor:** {skor}\n"
-        f"- **Tanda:**\n{tanda}\n"
-        f"- **Alasan utama:** {notice.alasan}\n" + _questions_markdown(notice.pertanyaan) + "\n"
-    )
-    text = body + f"[Lihat detail di dashboard (ID {notice.kandidat_id})]({link})"
+    body = "\n\n".join([f"#### {title}", *message_lines(notice)])
+    text = scrub_contacts(body) + f"\n\n[Lihat detail di dashboard]({link})"
     return {"msgtype": "markdown", "markdown": {"title": scrub_contacts(title), "text": text}}
-
-
-def _questions_markdown(questions: list[str]) -> str:
-    if not questions:
-        return ""
-    items = "\n".join(f"  {i}. {q}" for i, q in enumerate(questions, 1))
-    return f"- **Pertanyaan wawancara yang disarankan:**\n{items}\n"
 
 
 # ---------------------------------------------------------------- tanda tangan
