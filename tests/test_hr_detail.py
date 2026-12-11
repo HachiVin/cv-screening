@@ -89,8 +89,8 @@ def test_quick_summary_from_template_max_three_lines() -> None:
     assert summary["konfirmasi"] == ["Pengalaman konstruksi belum tertulis",
                                      "Relevansi hanya dari nama jabatan"]  # fmt: skip
     assert summary["tindakan"] == [  # skor 80 >= 70 tetapi Perlu ditinjau
-        "Kandidat kuat. Jadwalkan telepon singkat (15 menit) untuk konfirmasi pengalaman "
-        "konstruksi belum tertulis."
+        "Kandidat kuat. Jadwalkan telepon singkat (15 menit) untuk mengonfirmasi pengalaman "
+        "konstruksi."
     ]
     assert all(len(lines) <= 3 for lines in summary.values())
 
@@ -164,12 +164,15 @@ def test_profile_line_total_years_last_position_highest_education() -> None:
         {"jenjang": "S1", "jurusan": "Arsitektur", "status": "masih_kuliah"},
     ]
     assert hr_detail.detail_extras(detail)["profil"] == (
-        "Pengalaman 8,9 tahun · Posisi terakhir: Architectural Drafter (Mar 2021 – sekarang)"
+        "Pengalaman kerja 8,9 tahun (relevan arsitektur 8,9 tahun) · Posisi terakhir: "
+        "Architectural Drafter (Mar 2021 – sekarang)"
         " · Pendidikan: S1 Arsitektur (masih kuliah)"
     )
     detail["ekstraksi"]["data"]["education"] = []
     detail["skor"]["bulan"]["total"] = 24
-    assert hr_detail.detail_extras(detail)["profil"].startswith("Pengalaman 2,0 tahun · Posisi")
+    assert hr_detail.detail_extras(detail)["profil"].startswith(
+        "Pengalaman kerja 2,0 tahun (relevan arsitektur 8,9 tahun) · Posisi"
+    )
 
 
 def test_graduation_passed_card_and_question() -> None:
@@ -188,3 +191,46 @@ def test_graduation_passed_card_and_question() -> None:
 def test_profile_education_has_no_double_parentheses() -> None:
     education = [{"jenjang": "S1", "jurusan": "Arsitektur (Teknik)", "status": "perkiraan_lulus"}]
     assert hr_detail.highest_education(education) == "S1 Arsitektur, Teknik (perkiraan lulus)"
+
+
+def test_category_reason_matches_real_cause_and_criteria_thresholds() -> None:
+    gates = {"jurusan": MAJOR_OK, "pengalaman": EXP_REVIEW}
+    high = hr_detail.detail_extras(make_detail("Perlu ditinjau", gates, REVIEW_FLAGS, 80.0))
+    assert ("Skor 80,0 sudah di atas batas Shortlist (70), tetapi satu syarat wajib perlu "
+            "ditinjau HR.") in high["alasan_hr"]  # fmt: skip
+    assert "di antara batas" not in high["alasan_hr"]
+    middle = hr_detail.detail_extras(make_detail("Perlu ditinjau", gates, REVIEW_FLAGS, 64.0))
+    assert "Skor 64,0 di antara batas Tidak lolos (47,5) dan Shortlist (70)." in (
+        middle["alasan_hr"])  # fmt: skip
+    near = hr_detail.detail_extras(make_detail("Perlu ditinjau", gates, REVIEW_FLAGS, 49.9))
+    assert "Skor 49,9 mendekati batas Tidak lolos (47,5)" in near["alasan_hr"]
+    exp_ok = {"status": "Lolos", "alasan": "relevan 30 bulan >= 24"}
+    passed = {"jurusan": MAJOR_OK, "pengalaman": exp_ok}
+    low = hr_detail.detail_extras(make_detail("Tidak lolos", passed, [], 40.0))
+    assert "Skor 40,0 di bawah batas Tidak lolos (47,5)." in low["alasan_hr"]
+    for extras in (high, middle, near, low):  # batas 50 tidak pernah disebut
+        assert "(50)" not in extras["alasan_hr"] and " 50," not in extras["alasan_hr"]
+
+
+def test_profile_uses_same_months_as_category_reason() -> None:
+    detail = make_detail("Perlu ditinjau", {"jurusan": MAJOR_OK, "pengalaman": EXP_REVIEW},
+                         REVIEW_FLAGS)  # fmt: skip
+    detail["skor"]["bulan"].update(relevan=7, sebagian=0, total=69)
+    extras = hr_detail.detail_extras(detail)
+    assert extras["profil"].startswith("Pengalaman kerja 5,8 tahun (relevan arsitektur 0,6 tahun)")
+    assert "total pengalaman arsitektur 7 bulan" in extras["alasan_hr"]  # 7/12 = 0,6
+
+
+def test_shortlist_with_graduation_passed_asks_for_diploma() -> None:
+    exp_ok = {"status": "Lolos", "alasan": "relevan 30 bulan >= 24"}
+    flags = ["perkiraan lulus sudah lewat: 2025 (Arsitektur)",
+             "kemungkinan overqualified: relevan 70 bulan"]  # fmt: skip
+    extras = hr_detail.detail_extras(
+        make_detail("Shortlist", {"jurusan": MAJOR_OK, "pengalaman": exp_ok}, flags, 85.0)
+    )
+    assert extras["ringkasan"]["tindakan"] == [
+        "Jadwalkan wawancara dan minta ijazah atau surat keterangan lulus.",
+        "Saat wawancara, konfirmasi minat pada posisi junior.",
+    ]
+    for lines in (extras["ringkasan"]["tindakan"],):
+        assert not any("belum tertulis" in line for line in lines)

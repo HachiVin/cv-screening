@@ -588,3 +588,10 @@ def test_list_labels_vacancy_filter_and_audit_groups(app_client) -> None:
     audit = client.get("/audit").text
     assert "Konfirmasi rutin" not in audit and "<td>Form</td>" in audit
     assert "<td>PDF</td>" in audit and "<td>pdf</td>" not in audit
+
+
+def test_education_table_major_format_matches_profile() -> None:
+    rows = views.education_rows({"data": {"education": [
+        {"jenjang": "S1", "jurusan": "Arsitektur (Teknik)", "tahun_mulai": None,
+         "tahun_selesai": 2023, "status": "perkiraan_lulus"}]}})  # fmt: skip
+    assert rows[0]["jurusan"] == "Arsitektur, Teknik"

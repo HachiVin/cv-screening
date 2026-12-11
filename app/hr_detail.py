@@ -233,30 +233,45 @@ COMPONENT_HR = {"pengalaman": "pengalaman", "kompetensi": "kompetensi", "tools":
                 "pendidikan": "pendidikan"}  # fmt: skip
 
 
+def thresholds(f: Facts) -> tuple[float, float]:
+    """Batas yang ditulis untuk HR, sama dengan halaman Kriteria: Tidak lolos bila skor
+    < batas bawah dikurangi rentang skor mendekati batas (47,5), Shortlist mulai 70."""
+    cat = f.criteria.kategori
+    return cat["tidak_lolos_di_bawah_skor"] - f.criteria.zona_ambang, cat["shortlist_min_skor"]
+
+
+def _review_count(skor: dict) -> str:
+    n = sum(g["status"] == REVIEW for g in skor["gerbang"].values())
+    return {0: "", 1: "satu syarat wajib"}.get(n, f"{n} syarat wajib")
+
+
+def _score_position(f: Facts) -> str:
+    """Satu kalimat posisi skor terhadap batas, sesuai alasan kategori yang sebenarnya."""
+    skor = f.skor
+    total, kind, (low, high) = fmt_score(skor["total"]), skor["kategori"], thresholds(f)
+    pending = _review_count(skor)
+    if kind == SHORTLIST:
+        return (f"Semua syarat wajib terpenuhi dan skor {total} mencapai batas Shortlist "
+                f"({fmt_num(high)}).")  # fmt: skip
+    if kind == REJECT and any(g["status"] == FAIL for g in skor["gerbang"].values()):
+        return f"Ada syarat wajib yang tidak terpenuhi, sehingga tidak lolos (skor {total})."
+    if kind == REJECT:
+        return f"Skor {total} di bawah batas Tidak lolos ({fmt_num(low)})."
+    if pending and skor["total"] >= high:
+        return (f"Skor {total} sudah di atas batas Shortlist ({fmt_num(high)}), tetapi "
+                f"{pending} perlu ditinjau HR.")  # fmt: skip
+    text = (f"Skor {total} di antara batas Tidak lolos ({fmt_num(low)}) dan Shortlist "
+            f"({fmt_num(high)}).")  # fmt: skip
+    if skor["total"] < low + f.criteria.zona_ambang:
+        text = (f"Skor {total} mendekati batas Tidak lolos ({fmt_num(low)}), sehingga perlu "
+                "ditinjau HR.")  # fmt: skip
+    return text
+
+
 def score_sentence(f: Facts) -> str:
     """Kesimpulan skor terhadap batas kategori, lalu bagian yang paling menurunkan skor."""
-    skor, cat = f.skor, f.criteria.kategori
-    total, kind = fmt_score(skor["total"]), skor["kategori"]
-    low, high = cat["tidak_lolos_di_bawah_skor"], cat["shortlist_min_skor"]
-    if kind == SHORTLIST:
-        text = (
-            f"Semua syarat wajib terpenuhi dan skor {total} mencapai batas Shortlist "
-            f"{fmt_num(high)}."
-        )
-    elif kind == REJECT and any(g["status"] == FAIL for g in skor["gerbang"].values()):
-        text = f"Ada syarat wajib yang tidak terpenuhi, sehingga tidak lolos (skor {total})."
-    elif kind == REJECT:
-        text = f"Skor {total} di bawah batas {fmt_num(low - f.criteria.zona_ambang)}."
-    elif skor["total"] < low:
-        text = (
-            f"Skor {total} sedikit di bawah {fmt_num(low)}, masih dalam rentang skor "
-            "mendekati batas."
-        )
-    else:
-        text = (
-            f"Skor {total}, di antara batas Tidak lolos ({fmt_num(low)}) dan Shortlist "
-            f"({fmt_num(high)})."
-        )
+    skor = f.skor
+    text = _score_position(f)
     losses = {k: (100 - v) * f.criteria.bobot[k] / 100 for k, v in skor["komponen"].items()}
     weakest = max(losses, key=lambda k: losses[k])
     if losses[weakest] > 0:
@@ -306,6 +321,16 @@ def strengths(f: Facts) -> list[str]:
 
 
 STRONG_SCORE = 70  # tampilan saja: skor setinggi ambang Shortlist, kategori tidak berubah
+# Pokok yang dikonfirmasi per jenis (untuk saran tindakan; judul kartu tetap di hr.TITLES).
+CONFIRM_TOPIC = {
+    "design_build": "pengalaman konstruksi", "ambang": "label pekerjaan yang menentukan hasil",
+    "klaim": "lama pengalaman", "zona_skor": "bukti kompetensi",
+    "kutipan_pekerjaan": "bukti pekerjaan", "kutipan_kompetensi": "bukti kompetensi",
+    "tanggal_proyek": "tahun proyek", "jabatan_saja": "tugas di tiap pekerjaan",
+    "lulus_lewat": "kelulusan", "pendidikan": "status pendidikan",
+    "periode_tahun": "periode kerja", "overqualified": "minat pada posisi junior",
+    "nama": "nama kandidat", "ocr": "isi CV hasil pindaian",
+}  # fmt: skip
 
 
 def actions(f: Facts, cards: list[dict]) -> list[str]:
@@ -317,15 +342,19 @@ def actions(f: Facts, cards: list[dict]) -> list[str]:
         flags = [x for x in f.skor["tanda"] if concern_kind(x) == "ambang"]
         label_check = f"Cek ulang label pekerjaan {f.titles(f.jobs_of(flags))}."
     if kind == CAT_REVIEW and f.skor["total"] >= STRONG_SCORE:
-        topic = cards[0]["judul"].lower() if cards else "syarat yang perlu ditinjau"
-        return [f"Kandidat kuat. Jadwalkan telepon singkat (15 menit) untuk konfirmasi "
+        topic = CONFIRM_TOPIC.get(kinds[0], "hal yang perlu dikonfirmasi") if kinds else (
+            "syarat yang perlu ditinjau")  # fmt: skip
+        return [f"Kandidat kuat. Jadwalkan telepon singkat (15 menit) untuk mengonfirmasi "
                 f"{topic}."]  # fmt: skip
     if kind == REJECT and not cards:
         return ["Tidak perlu tindakan lanjutan."]
     if kind == SHORTLIST:
-        lines = ["Jadwalkan wawancara."]
-        if cards:
-            lines.append(f"Saat wawancara, konfirmasi: {cards[0]['judul'].lower()}.")
+        diploma = "lulus_lewat" in kinds
+        lines = ["Jadwalkan wawancara dan minta ijazah atau surat keterangan lulus." if diploma
+                 else "Jadwalkan wawancara."]  # fmt: skip
+        other = [k for k in kinds if k != "lulus_lewat"]
+        if other:
+            lines.append(f"Saat wawancara, konfirmasi {CONFIRM_TOPIC.get(other[0], 'hal ini')}.")
     elif kind == CAT_REVIEW:
         first = {"design_build": "Tinjau pengalaman konstruksi sebelum memutuskan.",
                  "zona_skor": "Baca bukti kompetensi sebelum memutuskan; skor mendekati batas.",
@@ -368,7 +397,9 @@ def highest_education(education: list[dict]) -> str:
 
 def profile_line(detail: dict, f: Facts) -> str:
     """Satu baris profil: total pengalaman (tahun), posisi terakhir, pendidikan tertinggi."""
-    parts = [f"Pengalaman {fmt_score(f.skor['bulan']['total'] / 12)} tahun"]
+    # angka sama dengan alasan kategori: total arsitektur = desain & konstruksi + desain saja
+    parts = [f"Pengalaman kerja {fmt_score(f.skor['bulan']['total'] / 12)} tahun "
+             f"(relevan arsitektur {fmt_score(f.design / 12)} tahun)"]  # fmt: skip
     dated = [j for j in f.jobs if j.mulai]
     if dated:
         last = max(dated, key=_job_order)

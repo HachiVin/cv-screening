@@ -17,7 +17,7 @@ from datetime import UTC, date, datetime, timedelta, timezone
 from screening.experience import LabeledJob, count_months
 from screening.extract import normalize, quote_in_text
 from screening.interview import jobs_from_stored, suggest_questions
-from screening.scoring import CAT_REVIEW, REJECT, ROUTINE_FLAG_MARKERS, SHORTLIST
+from screening.scoring import CAT_REVIEW, REJECT, ROUTINE_FLAG_MARKERS, SHORTLIST, inline_parens
 from screening.tool_evidence import ABSENT, EVIDENCE_LABELS
 
 WIB = timezone(timedelta(hours=7), "WIB")
@@ -232,7 +232,8 @@ def education_rows(ekstraksi: dict) -> list[dict]:
         if edu.get("status") == "masih_kuliah" and start and not end:
             years = f"{start} – sekarang"  # hanya tahun mulai tertulis; tahun lain apa adanya
         rows.append({
-            "jenjang": edu.get("jenjang") or "-", "jurusan": edu.get("jurusan") or "-",
+            "jenjang": edu.get("jenjang") or "-",
+            "jurusan": inline_parens(edu.get("jurusan")) or "-",  # sama dengan profil singkat
             "tahun": years, "status": _EDU_STATUS.get(edu.get("status"), "-"),
         })  # fmt: skip
     return rows
