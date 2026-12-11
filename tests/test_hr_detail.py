@@ -259,14 +259,14 @@ def notice_detail(category: str, exp: dict, flags: list[str], total: float) -> d
 
 def test_notification_per_category_uses_dashboard_data() -> None:
     from app.worker import stored_notice
-    from screening.notify import render_action_card
+    from screening.notify import render_markdown
 
     for category, exp, flags, total, title, _ in NOTICE_CASES:
         detail = notice_detail(category, exp, flags, total)
         page = hr_detail.detail_extras(detail)
         f = hr_detail.Facts(detail, CRITERIA)
-        card = render_action_card(stored_notice(detail, demo=False), "http://d")["actionCard"]
-        head, items = card["text"].split("\n\n")
+        card = render_markdown(stored_notice(detail, demo=False), "http://d")["markdown"]
+        head, items, link = card["text"].split("\n\n")
         assert card["title"] == title.replace(" · ", ": ") and head == f"**{card['title']}**"
         assert f"- **Skor:** {hr_detail.fmt_score(total)}" in items
         assert f"- **Alasan utama:** {hr_detail.short_reason(f)}" in items
@@ -275,7 +275,7 @@ def test_notification_per_category_uses_dashboard_data() -> None:
             if card_.get("pertanyaan"):
                 assert card_["pertanyaan"] in items  # teks sama dengan dashboard
         assert items.endswith(f"- **Saran:** {' '.join(page['ringkasan']['tindakan'])}")
-        assert card["singleURL"] == "http://d/kandidat/3"
+        assert link == "[Buka di dashboard](http://d/kandidat/3)"
         for term in ("gerbang", "relevan", "sebagian", "ambang", "komponen", "poin", "#",
                      "s.d.", "@"):  # fmt: skip
             assert term not in card["text"].replace("**", ""), (category, term)
@@ -334,12 +334,12 @@ def test_review_advice_depends_on_score() -> None:
 
 def test_notification_in_demo_mode_hides_name_and_company() -> None:
     from app.worker import stored_notice
-    from screening.notify import render_action_card
+    from screening.notify import render_markdown
 
     detail = notice_detail("Perlu ditinjau", EXP_REVIEW, REVIEW_FLAGS, 64.0)
     detail["ekstraksi"]["data"]["experiences"][0]["jabatan"] = "Studio Rekaan Satu Staff"
     detail["ekstraksi"]["data"]["experiences"][0]["selesai"] = "present"
-    card = render_action_card(stored_notice(detail, demo=True), "http://d")["actionCard"]
+    card = render_markdown(stored_notice(detail, demo=True), "http://d")["markdown"]
     text = card["title"] + card["text"]
     assert card["title"] == "Perlu ditinjau: Kandidat 3"
     assert "- **Nama:** Kandidat 3" in card["text"] and "Pertanyaan wawancara" in card["text"]

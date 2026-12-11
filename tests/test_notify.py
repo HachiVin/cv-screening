@@ -20,7 +20,6 @@ from screening.notify import (
     Notice,
     RateLimiter,
     failure_notice,
-    render_action_card,
     render_markdown,
     should_notify,
     sign,
@@ -113,7 +112,7 @@ def test_signed_request_accepted_by_fake_server(dingtalk) -> None:
     assert (step.langkah, step.status, step.catatan) == ("notifikasi", "ok", "berhasil")
     [request] = dingtalk.requests
     assert set(request["query"]) == {"access_token", "timestamp", "sign"}
-    assert request["body"]["msgtype"] == "actionCard"
+    assert request["body"]["msgtype"] == "markdown"
 
 
 def test_wrong_secret_is_rejected_and_retried_once(dingtalk) -> None:
@@ -151,9 +150,9 @@ def test_plain_reject_is_not_sent(dingtalk) -> None:
 def test_failure_is_always_sent(dingtalk) -> None:
     notice = failure_notice(3, "CV Budi.pdf", "Junior Architect", "berkas bukan PDF")
     assert notifier(dingtalk.url).send(notice).status == "ok"
-    text = dingtalk.requests[0]["body"]["actionCard"]["text"]
+    text = dingtalk.requests[0]["body"]["markdown"]["text"]
     assert "Gagal diproses: CV Budi.pdf" in text and "berkas bukan PDF" in text
-    assert dingtalk.requests[0]["body"]["actionCard"]["singleURL"].endswith("/kandidat/3")
+    assert text.endswith("[Buka di dashboard](http://dashboard.test/kandidat/3)")
 
 
 # ---------------------------------------------------------------- isi pesan
@@ -168,7 +167,7 @@ def test_message_layout_borderline_reject() -> None:
           "saran": "Cek ulang label pekerjaan Drafter."}  # fmt: skip
     notice = success_notice(5, "Rina Kartika", "Junior Architect", 43.6, "Tidak lolos",
                             [*ROUTINE, BORDERLINE], hr)  # fmt: skip
-    card = render_action_card(notice, "http://dashboard.test/")["actionCard"]
+    card = render_markdown(notice, "http://dashboard.test/")["markdown"]
     assert card["text"] == (
         "**Tidak lolos, perlu dicek: Rina Kartika**\n\n"
         "- **Nama:** Rina Kartika\n- **Lowongan:** Junior Architect\n"
@@ -177,35 +176,11 @@ def test_message_layout_borderline_reject() -> None:
         "  - Tahun proyek di luar masa kerja\n  - Pendidikan belum selesai\n  - +2 lainnya\n"
         "- **Alasan utama:** pengalaman desain & konstruksi 7 bulan, di bawah syarat 24 bulan\n"
         "- **Pertanyaan wawancara yang disarankan:**\n  1. Satu?\n  2. Dua?\n  3. Tiga?\n"
-        "- **Saran:** Cek ulang label pekerjaan Drafter."
+        "- **Saran:** Cek ulang label pekerjaan Drafter.\n\n"
+        "[Buka di dashboard](http://dashboard.test/kandidat/5)"
     )
     assert card["title"] == "Tidak lolos, perlu dicek: Rina Kartika"
-    assert (card["singleTitle"], card["singleURL"]) == (
-        "Buka di dashboard", "http://dashboard.test/kandidat/5")  # fmt: skip
-    fallback = render_markdown(notice, "http://dashboard.test/")["markdown"]
-    assert fallback["text"] == (card["text"] + "\n\n[Buka di dashboard]"
-                                "(http://dashboard.test/kandidat/5)")  # fmt: skip
-
-
-def test_rejected_action_card_falls_back_to_markdown() -> None:
-    server = FakeDingTalk(replies=[(200, {"errcode": 40035}), (200, {"errcode": 40035})])
-    try:
-        step = notifier(server.url).send(NOTICE)
-    finally:
-        server.close()
-    assert [r["body"]["msgtype"] for r in server.requests] == ["actionCard", "actionCard",
-                                                              "markdown"]  # fmt: skip
-    assert (step.status, step.catatan) == ("ok", "berhasil (markdown cadangan)")
-
-
-@pytest.mark.parametrize("reply", [(200, {"errcode": 310000}), (503, {})])
-def test_signature_or_server_error_has_no_markdown_fallback(reply) -> None:
-    server = FakeDingTalk(replies=[reply, reply])
-    try:
-        step = notifier(server.url).send(NOTICE)
-    finally:
-        server.close()
-    assert step.status == "gagal" and len(server.requests) == 2
+    assert card["text"].count("Buka di dashboard") == 1  # tautan teks, tanpa tombol
 
 
 def test_contact_patterns_are_scrubbed_as_last_resort() -> None:
@@ -311,7 +286,7 @@ def test_pipeline_failure_is_notified(ingest_with, dingtalk) -> None:
         client.app.state.notifications.drain()
     assert body["status"] == "gagal" and body["alasan"] == "berkas bukan PDF/DOCX yang bisa dibaca"
     [request] = dingtalk.requests
-    text = request["body"]["actionCard"]["text"]
+    text = request["body"]["markdown"]["text"]
     assert "Gagal diproses" in text and "- **Alasan utama:** Berkas tidak bisa dibaca." in text
     assert "- **Saran:** Minta kandidat mengirim ulang CV dalam PDF." in text
     assert "PDF/DOCX" not in text  # alasan teknis tetap untuk n8n, bukan untuk HR
@@ -356,7 +331,7 @@ def test_429_requeues_with_retry_after_instead_of_failing(quota_app, dingtalk) -
     flags["quota"] = False
     assert run_queue(client) == 1
     assert status(client, 1)["status"] == "selesai"
-    assert [r["body"]["actionCard"]["title"] for r in dingtalk.requests] == [
+    assert [r["body"]["markdown"]["title"] for r in dingtalk.requests] == [
         "Perlu ditinjau: Rina Kartika"
     ]
     assert [s.langkah for s in repo.steps[1]].count("antre_ulang") == 1
@@ -371,7 +346,7 @@ def test_429_fails_permanently_after_max_attempts_and_notifies_once(quota_app, d
     body = status(client, 1)
     assert body["status"] == "gagal" and body["alasan"].startswith("kuota LLM habis (429)")
     [request] = dingtalk.requests
-    assert "Layanan penilaian sedang penuh" in request["body"]["actionCard"]["text"]
+    assert "Layanan penilaian sedang penuh" in request["body"]["markdown"]["text"]
     assert [st for st, _ in notify_steps(repo)] == ["dilewati", "dilewati", "ok"]
     assert notify_steps(repo)[0][1].startswith("kuota LLM (429) pada percobaan 1/3")
     assert 1 not in repo.queue
@@ -428,7 +403,7 @@ def test_success_after_notified_failure_is_still_notified(quota_app, dingtalk) -
     flags["quota"] = False
     assert submit(client, pdf)["status"] == "selesai"
     client.app.state.notifications.drain()
-    titles = [r["body"]["actionCard"]["title"] for r in dingtalk.requests]
+    titles = [r["body"]["markdown"]["title"] for r in dingtalk.requests]
     assert (
         len(titles) == 2
         and titles[0].startswith("Gagal diproses: ")
@@ -443,7 +418,7 @@ def test_borderline_reject_title(dingtalk) -> None:
     flags = [*ROUTINE, BORDERLINE]
     notice = success_notice(5, "Rudi", "Junior Architect", 43.6, "Tidak lolos", flags, HR)
     assert notifier(dingtalk.url).send(notice).status == "ok"
-    body = dingtalk.requests[0]["body"]["actionCard"]
+    body = dingtalk.requests[0]["body"]["markdown"]
     assert body["title"] == "Tidak lolos, perlu dicek: Rudi"
     assert body["text"].startswith("**Tidak lolos, perlu dicek: Rudi**")
 
@@ -457,20 +432,21 @@ def test_borderline_reject_title(dingtalk) -> None:
 )
 def test_other_titles_unchanged(category: str, title: str) -> None:
     notice = success_notice(4, "Wulan", "Junior Architect", 95.0, category, [], HR)
-    assert render_action_card(notice, "http://d")["actionCard"]["title"] == title
+    assert render_markdown(notice, "http://d")["markdown"]["title"] == title
 
 
 def test_failure_title_and_file_line(dingtalk) -> None:
     notice = failure_notice(6, "PDF rusak uji.pdf", "Junior Architect", "berkas bukan PDF")
     assert notifier(dingtalk.url).send(notice).status == "ok"
-    body = dingtalk.requests[0]["body"]["actionCard"]
+    body = dingtalk.requests[0]["body"]["markdown"]
     assert body["title"] == "Gagal diproses: PDF rusak uji.pdf"
     assert body["text"] == (
         "**Gagal diproses: PDF rusak uji.pdf**\n\n- **Berkas:** PDF rusak uji.pdf\n"
         "- **Lowongan:** Junior Architect\n- **Kategori:** Gagal diproses\n"
-        "- **Alasan utama:** berkas bukan PDF"
+        "- **Alasan utama:** berkas bukan PDF\n\n"
+        "[Buka di dashboard](http://dashboard.test/kandidat/6)"
     )
-    assert body["singleURL"] == "http://dashboard.test/kandidat/6"
+    assert body["text"].endswith("[Buka di dashboard](http://dashboard.test/kandidat/6)")
     assert "**Nama:**" not in body["text"] and "belum terbaca" not in body["text"]
 
 
@@ -488,7 +464,7 @@ def test_ingest_message_matches_dashboard_text(ingest_with, dingtalk) -> None:
         client.app.state.notifications.drain()
     detail = repo.get_candidate(1)
     page = hr_detail.detail_extras(detail)
-    text = dingtalk.requests[0]["body"]["actionCard"]["text"]
+    text = dingtalk.requests[0]["body"]["markdown"]["text"]
     lines = [x for x in text.split("\n") if x.strip()]
     assert len(lines) <= 16 and len(text) <= 2000
     labels = [c["judul"] for c in page["konfirmasi"]]

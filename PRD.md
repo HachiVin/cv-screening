@@ -30,8 +30,8 @@ Masuk:
   - Dikirim untuk Shortlist, Perlu ditinjau, Tidak lolos yang bertanda
     "gerbang di ambang batas", dan CV yang gagal diproses. Tidak lolos biasa
     tidak dikirim.
-  - Bentuk: actionCard dengan satu tombol "Buka di dashboard" ke halaman detail;
-    bila actionCard ditolak, markdown yang sama dengan tautan biasa.
+  - Bentuk: markdown (selebar layar) dengan tautan teks "[Buka di dashboard](<url>)"
+    ke halaman detail di baris terakhir.
   - Isi (bahasa HR, dari data dan fungsi yang sama dengan dashboard): judul
     "<Kategori>: <Nama>", lalu butir Nama, Lowongan, Kategori, Skor (49,9), Perlu
     dikonfirmasi (maks. 3 label, lalu "+N lainnya"; tanpa konfirmasi rutin),

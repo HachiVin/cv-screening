@@ -6,11 +6,10 @@ Notifikasi gagal maksimal 1 per kandidat (langkah `notifikasi_gagal` berstatus o
 untuk 429 baru dikirim bila CV gagal permanen setelah MAKS_PERCOBAAN (diputuskan
 worker di app/worker.py, bukan n8n).
 
-Bentuk pesan: actionCard, judul tebal "<Kategori>: <Nama>", lalu butir Nama, Lowongan,
+Bentuk pesan: markdown (selebar layar), judul tebal "<Kategori>: <Nama>", lalu butir Nama, Lowongan,
 Kategori, Skor (49,9), Perlu dikonfirmasi (maks. 3, "+N lainnya"), Alasan utama (satu
 frasa), Pertanyaan wawancara yang disarankan (maks. 3, teks dashboard), Saran, dan
-tombol "Buka di dashboard". Bila DingTalk menolak
-actionCard, dikirim markdown yang sama dengan tautan biasa. Teks HR dibuat dari data
+tautan "[Buka di dashboard](<url>)" di baris terakhir. Teks HR dibuat dari data
 dan fungsi yang sama dengan dashboard (app/hr_detail.notification_text); modul ini
 hanya menyusunnya. Tidak ada email, telepon, alamat, atau tautan
 pribadi; sisa pola kontak di teks dibersihkan sekali lagi sebelum dikirim.
@@ -47,7 +46,6 @@ FAILURE_STEP = "notifikasi_gagal"
 BORDERLINE_MARKER = "gerbang di ambang batas"
 MAX_PER_MINUTE = 20  # batas DingTalk per robot
 ERR_TOO_FAST = 130101  # errcode DingTalk: "send too fast"
-ERR_SECURITY = 310000  # errcode DingTalk: tanda tangan/keamanan tidak cocok
 BUTTON = "Buka di dashboard"
 REQUEST_TIMEOUT = 10.0
 FAILED = "Gagal diproses"
@@ -187,16 +185,8 @@ def message_text(notice: Notice) -> str:
     return scrub_contacts("\n\n".join(b for b in message_blocks(notice) if b))
 
 
-def render_action_card(notice: Notice, dashboard_url: str) -> dict:
-    """Badan JSON actionCard DingTalk dengan satu tombol ke halaman detail."""
-    card = {"title": scrub_contacts(message_title(notice)), "text": message_text(notice),
-            "btnOrientation": "0", "singleTitle": BUTTON,
-            "singleURL": detail_link(notice, dashboard_url)}  # fmt: skip
-    return {"msgtype": "actionCard", "actionCard": card}
-
-
 def render_markdown(notice: Notice, dashboard_url: str) -> dict:
-    """Cadangan: markdown yang sama dengan tautan biasa sebagai pengganti tombol."""
+    """Badan JSON pesan markdown DingTalk; tautan dashboard di baris terakhir."""
     link = f"[{BUTTON}]({detail_link(notice, dashboard_url)})"
     return {
         "msgtype": "markdown",
@@ -205,13 +195,6 @@ def render_markdown(notice: Notice, dashboard_url: str) -> dict:
             "text": f"{message_text(notice)}\n\n{link}",
         },
     }
-
-
-def is_content_rejected(error: str | None) -> bool:
-    """DingTalk menerima kiriman tetapi menolak isinya (bukan batas kirim/tanda tangan)."""
-    if not error or not error.startswith("errcode "):
-        return False
-    return error not in (f"errcode {ERR_TOO_FAST}", f"errcode {ERR_SECURITY}")
 
 
 # ---------------------------------------------------------------- tanda tangan
@@ -294,11 +277,7 @@ class DingTalkNotifier:
             return StepLog(STEP, "dilewati", 0.0, catatan="kategori tidak dinotifikasi")
         if not self.config.configured:
             return StepLog(notice.step, "dilewati", 0.0, catatan="tidak dikonfigurasi")
-        url = self.config.dashboard_url
-        waited, note, error = self._deliver(render_action_card(notice, url))
-        if is_content_rejected(error):  # actionCard ditolak: markdown yang sama
-            extra, note, error = self._deliver(render_markdown(notice, url))
-            waited, note = waited + extra, f"{note} (markdown cadangan)"
+        waited, note, error = self._deliver(render_markdown(notice, self.config.dashboard_url))
         status = "ok" if error is None else "gagal"
         return StepLog(notice.step, status, time.monotonic() - start, jeda_429_detik=waited,
                        catatan=note if error is None else f"gagal: {error}")  # fmt: skip
