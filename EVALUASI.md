@@ -99,6 +99,18 @@ SL = Shortlist, PD = Perlu ditinjau, TL = Tidak lolos. Sumber: `hasil_v1.json`,
   1 kutipan diulang pada 5 CV (Kandidat 2, kompetensi perencanaan & monitoring),
   berhasil, dan skor kembali 64,0. Biaya 1 panggilan, 820 token. Pada uji bahasa
   (bagian 4), 1 kutipan diulang dan berhasil.
+- **v2.2, perubahan tanda saja: perkiraan lulus sudah lewat (PRD 5.4).** Apa:
+  pendidikan berstatus "perkiraan lulus" dengan tahun lulus < tahun proses diberi
+  tanda "perkiraan lulus sudah lewat", yang MENGGANTIKAN tanda status pendidikan
+  biasa untuk pendidikan itu (satu tanda, bukan dua). Pertanyaan wawancara: "Apakah
+  Anda sudah lulus? Mohon lampirkan ijazah atau surat keterangan lulus." Kenapa:
+  perkiraan lulus yang sudah lewat perlu dibuktikan dengan ijazah, bukan ditanya
+  jadwal kuliahnya. Dampak: versi penilaian tetap v2.2; skor, kategori, komponen,
+  gerbang, dan bulan tidak berubah (e2e mode cache identik dengan
+  `hasil_v2_2.json`, yang memang tidak memuat tanda). Teks tanda berubah pada
+  Kandidat 1 (perkiraan lulus 2023) dan Kandidat 4 (S2, perkiraan lulus 2025);
+  jumlah tanda per kandidat tetap sama. Terlihat di dashboard, CSV, notifikasi
+  DingTalk, dan sebaran tanda di audit.
 
 ## 3. Uji kestabilan (3 run × 5 CV, versi v1)
 
