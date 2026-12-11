@@ -183,3 +183,8 @@ def test_graduation_passed_card_and_question() -> None:
     assert card["pertanyaan"] == ("Apakah Anda sudah lulus? Mohon lampirkan ijazah atau surat "
                                   "keterangan lulus.")  # fmt: skip
     assert extras["ringkasan"]["konfirmasi"] == ["Perkiraan lulus sudah lewat"]
+
+
+def test_profile_education_has_no_double_parentheses() -> None:
+    education = [{"jenjang": "S1", "jurusan": "Arsitektur (Teknik)", "status": "perkiraan_lulus"}]
+    assert hr_detail.highest_education(education) == "S1 Arsitektur, Teknik (perkiraan lulus)"

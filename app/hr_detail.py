@@ -26,7 +26,16 @@ from screening.interview import (
     ask_threshold_zone,
     jobs_from_stored,
 )
-from screening.scoring import CAT_REVIEW, FAIL, PASS, REJECT, REVIEW, SHORTLIST, is_routine_flag
+from screening.scoring import (
+    CAT_REVIEW,
+    FAIL,
+    PASS,
+    REJECT,
+    REVIEW,
+    SHORTLIST,
+    inline_parens,
+    is_routine_flag,
+)
 from screening.tool_evidence import EXPERIENCE
 
 # ---------------------------------------------------------------- perlu dikonfirmasi
@@ -351,7 +360,8 @@ def highest_education(education: list[dict]) -> str:
     if not ranked:
         return ""
     top = ranked[0]
-    text = " ".join(x for x in (top.get("jenjang"), top.get("jurusan")) if x)
+    major = inline_parens(top.get("jurusan"))  # "Arsitektur (Teknik)" -> "Arsitektur, Teknik"
+    text = " ".join(x for x in (top.get("jenjang"), major) if x)
     note = EDUCATION_NOTE.get(top.get("status") or "")
     return f"{text} ({note})" if note and text else text
 
