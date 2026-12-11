@@ -26,7 +26,7 @@ from screening.extract import (
 )
 from screening.language import UNKNOWN, detect_language
 from screening.pdf_reader import PdfText, read_pdf_bytes
-from screening.pii import MaskResult, mask_pii
+from screening.pii import NAME_NOT_FOUND_FLAG, MaskResult, mask_pii
 from screening.schema import Criteria
 from screening.scoring import ScoreResult, score_candidate
 
@@ -199,4 +199,6 @@ def _score(
     result = score_candidate(extraction.data, labels, competencies, ctx.criteria, ctx.today,
                              masked.masked_text)  # fmt: skip
     result.flags = assessment.flags + result.flags
+    if not masked.found.names:  # tidak ada baris yang lolos validasi nama: tidak menebak
+        result.flags.append(NAME_NOT_FOUND_FLAG)
     return result

@@ -114,3 +114,43 @@ def test_name_skips_title_and_spaced_heading() -> None:
 def test_single_word_name_with_broken_spacing() -> None:
     masked = mask_pii("Rudi\nProyek oleh R udi dan RUDI, bukan Rudiyanto.\n").masked_text
     assert masked.split("\n")[1] == "Proyek oleh [NAMA] dan [NAMA], bukan Rudiyanto."
+
+
+# ---------------------------------------------------------------- validasi baris nama (D1)
+
+
+def test_no_name_on_top_means_no_guess_but_contacts_still_masked() -> None:
+    text = (
+        "PROFILE\nrina.k@gmail.com | 0812-3456-7890 | linkedin.com/in/rina-k\n"
+        "Arsitek yang berpengalaman dalam desain rumah tinggal.\nPENGALAMAN KERJA\n"
+    )
+    result = mask_pii(text)
+    assert result.found.names == []  # tidak menebak nama
+    assert "[NAMA]" not in result.masked_text
+    assert result.masked_text.split("\n")[1] == "[EMAIL] | [TELEPON] | [LINK]"
+
+
+def test_truncated_short_line_is_not_a_name() -> None:
+    # baris pendek hasil potongan paragraf, sebelum ada nama apa pun
+    text = "[NAMA]\n[TELEPON] | [EMAIL] |\neagerness to learn\nkemampuan interpersonal yang baik\n"
+    assert detect_names(text) == []
+    assert detect_names("Architectural Solutions 2024\nSkills\n") == []  # angka, judul
+
+
+def test_single_word_and_all_caps_names() -> None:
+    assert detect_names("Yoga\nArsitek\n") == ["Yoga"]
+    assert detect_names("SITI NUR AZIZAH\nJunior Architect\n") == ["SITI NUR AZIZAH"]
+    assert detect_names("Muhammad bin Ali\n") == ["Muhammad bin Ali"]  # partikel kecil
+    assert detect_names("Siti Nur Azizah Putri Lestari\n") == []  # lebih dari 4 kata
+
+
+def test_indonesian_text_full_of_yang_keeps_common_words() -> None:
+    text = (
+        "Seorang profesional yang berdedikasi\n"  # bukan nama: memuat kata umum
+        "Saya bekerja dengan tim yang beragam dan proyek yang besar di Jakarta.\n"
+    )
+    result = mask_pii(text)
+    assert result.found.names == [] and result.masked_text == text
+    # baris yang memuat kata umum ditolak seluruhnya, jadi "yang" tidak pernah disamarkan
+    masked = mask_pii("Rina Yang\nRina mengerjakan proyek yang besar.\n")
+    assert masked.found.names == [] and "yang besar" in masked.masked_text

@@ -196,6 +196,15 @@ Pertanyaan tidak mengubah skor atau kategori.
 
 - Nama, email, HP, alamat, dan tanggal lahir disamarkan sebelum teks keluar ke
   LLM. Data asli disimpan terpisah dan hanya tampil di dashboard HR.
+- Deteksi nama: sebuah baris (di baris teratas, atau berlabel Nama/Name) hanya
+  dianggap nama bila lolos validasi: 1–4 kata; tiap kata berhuruf awal kapital atau
+  seluruhnya kapital (partikel seperti "bin" boleh huruf kecil); tanpa angka; bukan
+  judul bagian; dan tanpa kata umum Indonesia/Inggris (yang, dan, di, untuk, the,
+  and, of, ...). Kata umum tidak pernah disamarkan sebagai bagian nama. Bila tidak
+  ada baris yang lolos, nama tidak ditebak: kandidat diberi tanda "nama tidak
+  terdeteksi" (dicek HR), sedangkan email, telepon, tautan, alamat, dan tanggal
+  lahir tetap disamarkan. Konsekuensinya, nama yang memuat kata umum tidak
+  terdeteksi dan masuk tanda ini.
 - Tidak dinilai: usia/tanggal lahir, jenis kelamin, agama, status pernikahan,
   foto, dan nama kampus.
 - Kasus ambigu tidak diputuskan otomatis: masuk Perlu ditinjau.

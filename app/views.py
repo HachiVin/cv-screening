@@ -33,6 +33,7 @@ FLAG_KINDS: list[tuple[str, str, tuple[str, ...]]] = [
     ("zona_skor", "Skor dekat ambang kategori", ("skor di dekat ambang", "hampir shortlist")),
     ("jabatan_saja", "Relevansi dari jabatan saja", ("relevansi dari jabatan saja",)),
     ("kutipan", "Kutipan tidak ditemukan", ("tidak ditemukan di cv",)),
+    ("nama", "Nama tidak terdeteksi", ("nama tidak terdeteksi",)),
     ("pendidikan", "Status pendidikan", ("status pendidikan",)),
     ("overqualified", "Kemungkinan overqualified", ("overqualified",)),
     ("klaim", "Klaim pengalaman tidak sesuai", ("klaim ",)),

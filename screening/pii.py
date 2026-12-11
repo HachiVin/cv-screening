@@ -17,6 +17,8 @@ import re
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
+from screening.tool_evidence import heading_kind
+
 NAME_TAG = "[NAMA]"
 EMAIL_TAG = "[EMAIL]"
 PHONE_TAG = "[TELEPON]"
@@ -93,6 +95,24 @@ NOT_NAME_WORDS = {
     "objective", "riwayat", "hidup", "daftar",
 }  # fmt: skip
 NAME_PARTICLES = {"bin", "binti", "van", "von", "de", "da", "al"}
+NAME_MAX_WORDS = 4
+# Kata umum Indonesia dan Inggris. Baris yang memuatnya bukan nama, dan kata ini TIDAK
+# PERNAH disamarkan sebagai bagian nama. Hanya kata fungsi: kata satu huruf ("a", "i")
+# sengaja tidak dimasukkan supaya inisial nama ("Budi A.") tetap dikenali.
+STOPWORDS = {
+    # Indonesia
+    "yang", "dan", "di", "ke", "dari", "untuk", "dengan", "pada", "dalam", "atau", "ini",
+    "itu", "adalah", "sebagai", "saya", "kami", "kita", "oleh", "juga", "tidak", "akan",
+    "serta", "para", "bagi", "tentang", "hingga", "sampai", "karena", "agar", "secara",
+    "yaitu", "telah", "sudah", "dapat", "bisa", "lebih", "sangat", "antara", "atas",
+    "bawah", "setiap", "semua", "tersebut", "melalui", "terhadap", "baik", "sedang",
+    # Inggris
+    "the", "and", "of", "to", "in", "for", "with", "on", "at", "by", "from", "as", "an",
+    "is", "are", "was", "were", "be", "been", "or", "my", "me", "our", "your", "that",
+    "this", "these", "those", "into", "about", "over", "under", "through", "not", "it",
+    "its", "has", "have", "had", "will", "can", "while", "who", "which", "all", "both",
+}  # fmt: skip
+NAME_NOT_FOUND_FLAG = "nama tidak terdeteksi"
 
 
 @dataclass
@@ -251,16 +271,21 @@ def detect_names(text: str) -> list[str]:
 
 
 def _name_candidate(line: str) -> str | None:
-    """Kembalikan baris sebagai nama bila bentuknya seperti nama orang."""
+    """Kembalikan baris sebagai nama hanya bila lolos validasi: 1-4 kata, tiap kata
+    berhuruf awal kapital (atau seluruhnya kapital; partikel seperti "bin" boleh kecil),
+    tanpa angka, bukan judul bagian, dan tanpa kata umum. Selain itu None: tidak menebak."""
     head = line.split(",")[0].strip()  # buang gelar setelah koma: "Yoga, S.T."
     tokens = head.split()
-    if not 1 <= len(tokens) <= 5:
+    if not 1 <= len(tokens) <= NAME_MAX_WORDS or heading_kind(head) is not None:
         return None
-    if not all(NAME_TOKEN_RE.fullmatch(t) for t in tokens):
+    if not all(NAME_TOKEN_RE.fullmatch(t) for t in tokens):  # juga menolak angka
         return None
     if all(len(t.strip(".")) == 1 for t in tokens):  # judul renggang "P R O F I L E"
         return None
-    if any(t.lower().strip(".") in NOT_NAME_WORDS for t in tokens):
+    words = [t.lower().strip(".") for t in tokens]
+    if any(w in NOT_NAME_WORDS or w in STOPWORDS for w in words):
+        return None
+    if not all(t[0].isupper() or t.lower() in NAME_PARTICLES for t in tokens):
         return None
     return head
 
@@ -272,7 +297,10 @@ def name_patterns(name: str) -> list[re.Pattern[str]]:
     (spasi rusak dari PDF, misalnya "R udi").
     """
     tokens = [t.strip(".") for t in name.split()]
-    words = [t for t in tokens if len(t) >= 3 and t.lower() not in NAME_PARTICLES]
+    words = [
+        t for t in tokens
+        if len(t) >= 3 and t.lower() not in NAME_PARTICLES and t.lower() not in STOPWORDS
+    ]  # fmt: skip
     variants = [name, *words] if len(tokens) > 1 else [name]
     return [_spaced_pattern(v) for v in variants]
 

@@ -150,3 +150,11 @@ def test_ingest_rejects_bad_input(setup, form, pdf, status) -> None:
 def test_criteria_file_is_valid_json() -> None:
     raw = json.loads(Path("criteria/junior_architect.json").read_text(encoding="utf-8"))
     assert Criteria.model_validate(raw).lowongan
+
+
+def test_cv_without_detectable_name_gets_flag(setup) -> None:
+    client, *_ = setup
+    text = "PROFILE\nrina.k@gmail.com\n" + "Drafter yang membuat gambar kerja di PT Rekaan.\n" * 8
+    response = post(client, make_pdf(text))
+    assert response.status_code == 200, response.text
+    assert "nama tidak terdeteksi" in response.json()["tanda"]
