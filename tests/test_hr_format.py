@@ -23,7 +23,7 @@ def test_plain_number_uses_comma() -> None:
 
 
 @pytest.mark.parametrize(("raw", "pretty"), [
-    ("DRAFTER- TESTING TECHNICAL", "Drafter- Testing Technical"),
+    ("DRAFTER- TESTING TECHNICAL", "Drafter – Testing Technical"),
     ("desain interior", "Desain Interior"), ("QC Engineer", "QC Engineer"),
     ("3D visualizer (BIM)", "3D Visualizer (BIM)"), (None, "-"),
 ])  # fmt: skip
@@ -52,3 +52,10 @@ def test_top_concern_skips_routine_and_orders_by_importance() -> None:
     assert hr.top_concern(flags) == {"judul": "Pengalaman konstruksi belum tertulis",
                                      "lainnya": 1}  # fmt: skip
     assert hr.top_concern(["konfirmasi soft skill saat wawancara: kreatif"])["judul"] == ""
+
+
+def test_title_case_tidies_loose_dash_and_keeps_hyphenated_words() -> None:
+    assert hr.title_case("Drafter- Testing Technical") == "Drafter – Testing Technical"
+    assert hr.title_case("drafter -testing") == "Drafter – Testing"
+    assert hr.title_case("SEMI-SENIOR drafter") == "Semi-Senior Drafter"
+    assert hr.title_case("QC - site") == "QC – Site"

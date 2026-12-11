@@ -12,7 +12,7 @@
 {% if selesai %}<p class="alert alert-info" role="status">Semua kandidat sudah diputuskan.</p>{% endif %}
 
 <section class="summary" aria-label="Ringkasan">
-  <div class="summary-item"><span class="summary-label">Total selesai</span><span class="summary-value">{{ ringkasan.total }}</span></div>
+  <div class="summary-item"><span class="summary-label">Total diproses</span><span class="summary-value">{{ ringkasan.total }}</span></div>
   <div class="summary-item"><span class="summary-label">Shortlist</span><span class="summary-value is-shortlist">{{ ringkasan['Shortlist'] }}</span></div>
   <div class="summary-item"><span class="summary-label">Perlu ditinjau</span><span class="summary-value is-review">{{ ringkasan['Perlu ditinjau'] }}</span></div>
   <div class="summary-item"><span class="summary-label">Tidak lolos</span><span class="summary-value is-reject">{{ ringkasan['Tidak lolos'] }}</span></div>
@@ -25,6 +25,13 @@
   </nav>
   <form class="toolbar" method="get" action="/" role="search">
     <input type="hidden" name="tab" value="{{ tab }}">
+    <div class="field">
+      <label for="lowongan">Lowongan</label>
+      <select id="lowongan" name="lowongan">
+        <option value="">Semua</option>
+        {% for key, name in daftar_lowongan.items() %}<option value="{{ key }}" {{ 'selected' if key == lowongan }}>{{ name }}</option>{% endfor %}
+      </select>
+    </div>
     <div class="field">
       <label for="kategori">Kategori sistem</label>
       <select id="kategori" name="kategori">
@@ -72,7 +79,7 @@
       <tr class="row-link" data-href="/kandidat/{{ k.id }}">
         <td class="num">{{ k.peringkat }}</td>
         <td><a href="/kandidat/{{ k.id }}">{{ k.nama_tampil }}</a></td>
-        <td>{{ k.sumber }}</td>
+        <td>{{ label_grup.get(k.sumber, k.sumber) }}</td>
         <td class="nowrap">{{ k.masuk }}</td>
         <td class="num total">{{ k.total | skor }}</td>
         <td>{{ status(k.kategori) }}</td>
@@ -104,7 +111,7 @@
     <tbody>
     {% for k in antrean %}
       <tr>
-        <td class="num">{{ k.id }}</td><td>{{ k.sumber }}</td><td class="nowrap">{{ k.masuk }}</td>
+        <td class="num">{{ k.id }}</td><td>{{ label_grup.get(k.sumber, k.sumber) }}</td><td class="nowrap">{{ k.masuk }}</td>
         <td>{{ status(status_antrean.get(k.status, k.status)) }}</td>
         <td class="nowrap">{{ k.tersedia if k.status == 'antre' and k.tersedia else '-' }}</td>
       </tr>
@@ -125,7 +132,7 @@
     <tbody>
     {% for k in gagal %}
       <tr class="row-link" data-href="/kandidat/{{ k.id }}">
-        <td class="num"><a href="/kandidat/{{ k.id }}">{{ k.id }}</a></td><td>{{ k.sumber }}</td><td class="nowrap">{{ k.masuk }}</td>
+        <td class="num"><a href="/kandidat/{{ k.id }}">{{ k.id }}</a></td><td>{{ label_grup.get(k.sumber, k.sumber) }}</td><td class="nowrap">{{ k.masuk }}</td>
         <td>{{ status(status_antrean.get(k.status, k.status)) }}</td>
         <td class="small">{{ k.error or '-' }}</td>
       </tr>

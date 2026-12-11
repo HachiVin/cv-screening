@@ -48,6 +48,7 @@ templates.env.globals.update(
     label_konfirmasi=hr.FILTER_LABELS,
     status_antrean=hr.QUEUE_STATUS,
     status_tool=hr.TOOL_STATUS,
+    label_grup=hr.GROUP_LABELS,
 )
 
 
@@ -61,14 +62,17 @@ def _demo(request: Request) -> bool:
 
 @router.get("/", response_class=HTMLResponse)
 def index(request: Request, kategori: str = "", tanda: str = "", urut: str = "skor_turun",
-          cari: str = "", tab: str = "perlu", dihapus: str = "", selesai: str = ""):  # fmt: skip
-    """Daftar kandidat: ringkasan, tab, filter kategori/tanda, urutan, dan cari nama.
-    Tab bawaan "Perlu tindakan": belum diputuskan HR, skor tertinggi dulu."""
+          cari: str = "", tab: str = "perlu", dihapus: str = "", selesai: str = "",
+          lowongan: str = ""):  # fmt: skip
+    """Daftar kandidat: ringkasan, tab, filter lowongan/kategori/tanda, urutan, cari nama.
+    Tab bawaan "Belum diputuskan": belum diputuskan HR, skor tertinggi dulu."""
     rows = _repo(request).list_candidates()
+    vacancies = {v["id"]: v["kriteria"].lowongan for v in _repo(request).list_vacancies()}
     if _demo(request):
         rows = [demo.anonymize_list_row(r) for r in rows]
     tab = tab if tab in views.TABS else "perlu"
-    filters = {"kategori": kategori, "tanda": tanda, "urut": urut, "cari": cari.strip()}
+    filters = {"lowongan": lowongan if lowongan in vacancies else "", "kategori": kategori,
+               "tanda": tanda, "urut": urut, "cari": cari.strip()}  # fmt: skip
     done, other = views.candidate_rows(rows, **filters, tab=tab)
     for row in done:
         row["konfirmasi"] = hr.top_concern(row["tanda"])
@@ -80,7 +84,7 @@ def index(request: Request, kategori: str = "", tanda: str = "", urut: str = "sk
         "tab_url": {t: "/?" + urlencode({**filters, "tab": t}) for t in views.TABS},
         "ekspor_url": "/ekspor.csv?" + urlencode({**filters, "tab": tab}),
         "dihapus": dihapus if dihapus.isdigit() else "", "selesai": selesai == "1",
-        "demo": _demo(request),
+        "demo": _demo(request), "daftar_lowongan": vacancies,
     })  # fmt: skip
 
 
@@ -131,7 +135,7 @@ async def decide(request: Request, kandidat_id: int):
         return _render_detail(request, kandidat_id, errors=errors, form=form, status_code=422)
     repo.add_decision(kandidat_id, decision)
     target = f"/kandidat/{kandidat_id}#keputusan"
-    if form.get("lanjut"):  # "Simpan & lanjut": urutan tab "Perlu tindakan"
+    if form.get("lanjut"):  # "Simpan & lanjut": urutan tab "Belum diputuskan"
         following = views.next_in_queue(repo.list_candidates(), kandidat_id)
         target = f"/kandidat/{following}" if following else "/?selesai=1"
     return remember_reviewer(RedirectResponse(target, status_code=303), decision["oleh"])
@@ -193,19 +197,23 @@ def audit(request: Request):
     view = audit_view(_repo(request).list_candidates())
     hr_labels = {views.FLAG_LABELS[k]: hr.FILTER_LABELS.get(k, views.FLAG_LABELS[k])
                  for k in views.FLAG_LABELS}  # fmt: skip
-    view["tanda"] = [{**t, "jenis": hr_labels.get(t["jenis"], t["jenis"])} for t in view["tanda"]]
+    view["tanda"] = [
+        {**t, "jenis": hr_labels.get(t["jenis"], t["jenis"])}
+        for t in view["tanda"]
+        if t["jenis"] != views.FLAG_LABELS["rutin"]
+    ]  # rutin: semua kandidat
     return templates.TemplateResponse(request, "audit.html", {**view, "demo": _demo(request)})
 
 
 @router.get("/ekspor.csv")
 def export(request: Request, kategori: str = "", tanda: str = "", urut: str = "skor_turun",
-           cari: str = "", tab: str = "") -> Response:  # fmt: skip
+           cari: str = "", tab: str = "", lowongan: str = "") -> Response:  # fmt: skip
     """CSV hasil screening sesuai filter aktif di daftar, termasuk keputusan HR (nama saja,
     tanpa kontak). Dalam mode demo, `cari` dicocokkan dengan label yang tampil."""
     repo = _repo(request)
     raw = repo.list_candidates()
     shown = [demo.anonymize_list_row(r) for r in raw] if _demo(request) else raw
-    ranked, _ = views.candidate_rows(shown, kategori, tanda, urut, cari, tab)
+    ranked, _ = views.candidate_rows(shown, kategori, tanda, urut, cari, tab, lowongan)
     by_id = {r["id"]: r for r in raw}
     rows = [by_id[r["id"]] for r in ranked]
     details = {r["id"]: repo.get_candidate(r["id"]) or {} for r in rows}

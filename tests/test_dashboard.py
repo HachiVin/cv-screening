@@ -346,7 +346,7 @@ def test_search_and_filtered_export(app_client) -> None:
     miss = client.get("/?cari=tidak-ada")
     assert "/kandidat/1" not in miss.text and "cocok dengan filter" in miss.text
     assert (
-        'href="/ekspor.csv?kategori=&amp;tanda=&amp;urut=skor_turun&amp;cari=tidak-ada&amp;tab=perlu"'
+        'href="/ekspor.csv?lowongan=&amp;kategori=&amp;tanda=&amp;urut=skor_turun&amp;cari=tidak-ada&amp;tab=perlu"'
         in miss.text
     )
     assert len(client.get("/ekspor.csv?cari=tidak-ada").text.strip().splitlines()) == 1
@@ -443,7 +443,7 @@ def test_detail_education_read_from_stored_extraction(app_client) -> None:
 def test_tabs_need_action_default_and_decided(app_client) -> None:
     client, _ = app_client
     html = client.get("/").text
-    assert 'aria-current="page">Perlu tindakan (1)<' in html and "/kandidat/1" in html
+    assert 'aria-current="page">Belum diputuskan (1)<' in html and "/kandidat/1" in html
     body = {"tindakan": "tunda", "oleh": "Rani", "alasan": "cocok"}
     client.post("/kandidat/1/keputusan", data=body)
     need = client.get("/").text
@@ -562,3 +562,29 @@ def test_education_still_studying_shows_start_year_until_now() -> None:
          "status": "masih_kuliah"},  # tidak jelas tahun apa: tampil apa adanya
     ]}})  # fmt: skip
     assert [r["tahun"] for r in rows] == ["2023 – sekarang", "2027"]
+
+
+def test_list_labels_vacancy_filter_and_audit_groups(app_client) -> None:
+    client, _ = app_client
+    html = client.get("/").text
+    assert "Belum diputuskan (" in html and "Perlu tindakan" not in html
+    assert "Total diproses" in html and "Total selesai" not in html
+    assert '<select id="lowongan" name="lowongan">' in html
+    assert '<option value="junior_architect" >Junior Architect</option>' in html
+    assert "<td>Form</td>" in html and "<td>form</td>" not in html
+    assert 'href="/kandidat/1"' in client.get("/?tab=semua&lowongan=junior_architect").text
+    rows = [
+        {
+            "id": 1,
+            "status": "selesai",
+            "total": 80.0,
+            "kategori": "Shortlist",
+            "tanda": [],
+            "lowongan_id": "junior_architect",
+            "diterima_pada": "2026-12-10",
+        }
+    ]
+    assert views.candidate_rows(rows, lowongan="lowongan_lain")[0] == []
+    audit = client.get("/audit").text
+    assert "Konfirmasi rutin" not in audit and "<td>Form</td>" in audit
+    assert "<td>PDF</td>" in audit and "<td>pdf</td>" not in audit

@@ -31,18 +31,26 @@ def fmt_num(value: float | None) -> str:
     return "-" if value is None else f"{value:g}".replace(".", ",")
 
 
+LOOSE_DASH = re.compile(r"\s*[-–]\s+|\s+[-–]\s*")  # strip berspasi; "Semi-Senior" tetap
+
+
 def title_case(text: str | None) -> str:
     """Huruf kapital di awal kata (tampilan saja). Singkatan pendek (QC, BIM) dan kata
     berangka (3D) dibiarkan."""
     words = []
-    for word in (text or "").split():
+    text = LOOSE_DASH.sub(" – ", text or "")  # "Drafter- Testing" -> "Drafter – Testing"
+    for word in text.split():
         letters = "".join(c for c in word if c.isalpha())
         if any(c.isdigit() for c in word) or (letters.isupper() and len(letters) <= 3):
             words.append(word)
             continue
-        first = next((i for i, c in enumerate(word) if c.isalpha()), 0)
-        words.append(word[:first] + word[first:].capitalize())
+        words.append("-".join(_capitalize(part) for part in word.split("-")))
     return " ".join(words) or "-"
+
+
+def _capitalize(word: str) -> str:
+    first = next((i for i, c in enumerate(word) if c.isalpha()), 0)
+    return word[:first] + word[first:].capitalize()
 
 
 def join_id(items: list[str]) -> str:
@@ -84,6 +92,7 @@ GATE_NAMES = {"pengalaman": "Pengalaman desain & konstruksi", "jurusan": "Jurusa
 GATE_STATUS = {PASS: "Terpenuhi", REVIEW: "Perlu ditinjau", FAIL: "Tidak terpenuhi"}
 TOOL_STATUS = {EXPERIENCE: "Dipakai di pekerjaan", SKILL: "Hanya di daftar skill",
                ABSENT: "Tidak disebut"}  # fmt: skip
+GROUP_LABELS = {"form": "Form", "folder": "Folder", "pdf": "PDF", "docx": "DOCX"}
 QUEUE_STATUS = {"antre": "Menunggu", "sedang diproses": "Sedang diproses",
                 "gagal": "Gagal diproses"}  # fmt: skip
 

@@ -123,6 +123,7 @@ def candidate_rows(
     urut: str = "skor_turun",
     cari: str = "",
     tab: str = "",
+    lowongan: str = "",
 ) -> tuple[list[dict], list[dict]]:
     """(kandidat selesai yang lolos filter, kandidat gagal/diproses).
 
@@ -137,6 +138,8 @@ def candidate_rows(
                           "tersedia": to_wib(available) if available else ""})  # fmt: skip
             continue
         kinds = {flag_kind(f) for f in row["tanda"]}
+        if lowongan and row.get("lowongan_id") != lowongan:
+            continue
         if (kategori and row["kategori"] != kategori) or (tanda and tanda not in kinds):
             continue
         if needle and needle not in display_name(row.get("nama")).casefold():
@@ -151,11 +154,11 @@ def candidate_rows(
     return ranked, other
 
 
-TABS = {"perlu": "Perlu tindakan", "semua": "Semua", "sudah": "Sudah diputuskan"}
+TABS = {"perlu": "Belum diputuskan", "semua": "Semua", "sudah": "Sudah diputuskan"}
 
 
 def next_in_queue(rows: list[dict], current_id: int) -> int | None:
-    """Kandidat berikutnya dalam urutan tab "Perlu tindakan" (skor tertinggi dulu) setelah
+    """Kandidat berikutnya dalam urutan tab "Belum diputuskan" (skor tertinggi dulu) setelah
     kandidat yang baru diputuskan; memutar ke awal; None bila semua sudah diputuskan."""
     queue = [r for r in rows if r["status"] == "selesai"
              and (r["id"] == current_id or not r.get("keputusan"))]  # fmt: skip

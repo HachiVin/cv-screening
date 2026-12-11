@@ -29,7 +29,7 @@
     <tbody>
     {% for g in groups %}
       <tr>
-        <td>{{ g.grup }}</td><td class="num">{{ g.n }}</td>
+        <td>{{ label_grup.get(g.grup, g.grup) }}</td><td class="num">{{ g.n }}</td>
         {% for c in categories %}<td class="num">{{ g.persen[c] | persen }}</td>{% endfor %}
         <td class="num">{{ g.rata_skor | skor }}</td>
         <td>{% if g.peringatan %}<span class="tag">{{ g.peringatan }}</span>{% else %}-{% endif %}</td>

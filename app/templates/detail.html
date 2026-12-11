@@ -25,7 +25,7 @@
 <section class="card candidate-summary" aria-label="Ringkasan kandidat">
   <div class="who">
     <h1>{{ nama }}</h1>
-    <p class="muted">ID kandidat {{ kandidat.id }} · {{ kandidat.sumber }} · masuk {{ to_wib(kandidat.diterima_pada) }} WIB</p>
+    <p class="muted">ID kandidat {{ kandidat.id }} · {{ label_grup.get(kandidat.sumber, kandidat.sumber) }} · masuk {{ to_wib(kandidat.diterima_pada) }} WIB</p>
     {% if profil %}<p class="profile">{{ profil }}</p>{% endif %}
   </div>
   <div class="score-block">
