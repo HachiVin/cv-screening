@@ -21,9 +21,15 @@
       <h2 style="margin-top:16px">Kategori</h2>
       <table>
         <tr><td>Shortlist</td><td>semua gerbang Lolos dan skor ≥ {{ '%g' | format(k.kategori.shortlist_min_skor) }}</td></tr>
-        <tr><td>Tidak lolos</td><td>ada gerbang Gugur, atau skor &lt; {{ '%g' | format(k.kategori.tidak_lolos_di_bawah_skor) }}</td></tr>
+        <tr><td>Tidak lolos</td><td>ada gerbang Gugur, atau skor &lt; {{ '%g' | format(k.kategori.tidak_lolos_di_bawah_skor - k.zona_ambang) }}</td></tr>
         <tr><td>Perlu ditinjau</td><td>selain itu</td></tr>
       </table>
+      {% if k.zona_ambang %}
+      <p class="small muted">Zona dekat ambang ±{{ '%g' | format(k.zona_ambang) }} (variasi skor antar-run yang terukur):
+        skor {{ '%g' | format(k.kategori.tidak_lolos_di_bawah_skor - k.zona_ambang) }} sampai &lt; {{ '%g' | format(k.kategori.tidak_lolos_di_bawah_skor) }} tanpa gerbang Gugur → Perlu ditinjau dengan tanda;
+        {{ '%g' | format(k.kategori.shortlist_min_skor - k.zona_ambang) }} sampai &lt; {{ '%g' | format(k.kategori.shortlist_min_skor) }} (semua gerbang Lolos) dan
+        {{ '%g' | format(k.kategori.shortlist_min_skor) }} sampai {{ '%g' | format(k.kategori.shortlist_min_skor + k.zona_ambang) }} → kategori tetap, diberi tanda.</p>
+      {% endif %}
     </div>
     <div>
       <h2>Bobot skor</h2>

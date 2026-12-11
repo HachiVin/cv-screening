@@ -151,7 +151,8 @@ def test_criteria_page_is_read_only(app_client) -> None:
     client, _ = app_client
     page = client.get("/kriteria")
     assert page.status_code == 200
-    for text in ("Junior Architect", "SMK Teknik Gambar Bangunan", "status pernikahan", "45%"):
+    for text in ("Junior Architect", "SMK Teknik Gambar Bangunan", "status pernikahan", "45%",
+                 "skor &lt; 47.5", "Zona dekat ambang ±2.5"):  # fmt: skip
         assert text in page.text
     assert "<form" not in page.text
     assert client.post("/kriteria").status_code == 405
