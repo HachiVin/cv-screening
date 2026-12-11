@@ -60,7 +60,7 @@ membuat draf kriteria dari deskripsi lowongan adalah pengembangan.
 
 | Tahap | Pilihan | Catatan |
 | --- | --- | --- |
-| Baca PDF | PyMuPDF, teks per blok diurutkan per kolom | OCR Tesseract hanya bila PDF tanpa teks |
+| Baca PDF | PyMuPDF, teks per blok diurutkan per kolom | OCR Tesseract (eng+ind, 300 dpi) hanya untuk halaman tanpa lapisan teks atau dengan < 20 karakter. CV seperti itu diberi tanda "dibaca lewat OCR, perlu dicek (halaman …)" yang tampil di dashboard, CSV, dan DingTalk; waktu OCR per halaman dicatat di jejak `baca_pdf`. Bila OCR tidak tersedia atau tetap tanpa teks, CV ditolak (422) |
 | Baca DOCX | python-docx: header, paragraf dan tabel sesuai urutan dokumen (termasuk kotak teks), footer | Format dikenali dari isi berkas. `.doc` lama dan format lain ditolak (422) |
 | Samarkan data pribadi | Regex (email, HP, tanggal lahir, alamat) + nama dari baris teratas, lalu nama dicari ulang di seluruh teks | Data asli di tabel terpisah |
 | Ekstraksi | Groq `openai/gpt-oss-20b`, output JSON divalidasi Pydantic | Teks yang dikirim sudah disamarkan |

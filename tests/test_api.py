@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.main import AppState, create_app
 from screening.extract import LlmResponse, QuotaExceededError
+from screening.pdf_reader import Block
 from screening.schema import Criteria
 from tests.memory_repo import MemoryRepo
 from tests.test_assess import CV, EXTRACTION, answer
@@ -158,3 +159,19 @@ def test_cv_without_detectable_name_gets_flag(setup) -> None:
     response = post(client, make_pdf(text))
     assert response.status_code == 200, response.text
     assert "nama tidak terdeteksi" in response.json()["tanda"]
+
+
+def test_ocr_pages_get_flag_and_trace_note(setup) -> None:
+    client, repo, _, state = setup
+    lines = ["Rina Kartika", *["Drafter di PT Rekaan, membuat gambar kerja."] * 8]
+    state.ocr = lambda page, page_no: [
+        Block(72, 72 + i * 14, 500, 84 + i * 14, text, page_no) for i, text in enumerate(lines)
+    ]
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 50, 50), False)
+    pix.clear_with(200)
+    with pymupdf.open() as doc:
+        doc.new_page().insert_image(pymupdf.Rect(50, 50, 300, 300), pixmap=pix)
+        pdf = doc.tobytes()
+    response = post(client, pdf)
+    assert response.status_code == 200, response.text
+    assert "dibaca lewat OCR, perlu dicek (halaman 1)" in response.json()["tanda"]

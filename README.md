@@ -58,7 +58,8 @@ flowchart LR
 
 ```
 Form / Folder ─► n8n ─► POST /ingest
-  1 baca PDF (PyMuPDF, urutan per kolom) atau DOCX (python-docx, urutan dokumen)
+  1 baca PDF (PyMuPDF, urutan per kolom; OCR Tesseract untuk halaman pindaian)
+    atau DOCX (python-docx, urutan dokumen)
   2 samarkan data pribadi (regex + nama)      ─► data asli ke skema `pribadi`
   3 ekstraksi terstruktur (LLM → Pydantic, kutipan dicek)
   4 label relevansi + kompetensi (LLM, kutipan dicek)
@@ -82,6 +83,7 @@ metode pembayaran.
 | Bagian | Pilihan | Alasan singkat |
 | --- | --- | --- |
 | Baca PDF | PyMuPDF 1.25.5 | Teks per blok, bisa diurutkan per kolom. Versi dikunci sama di host dan Docker. |
+| OCR | Tesseract 5 (eng+ind) di image app | Hanya halaman PDF tanpa lapisan teks; ±6–11 detik per halaman di CPU. Hasilnya ditandai "perlu dicek". |
 | Baca DOCX | python-docx 1.2.0 | Paragraf, tabel, kotak teks, header, dan footer sesuai urutan dokumen. |
 | LLM | Groq `openai/gpt-oss-20b` | Tier gratis, cepat, mendukung keluaran JSON. Keluarannya divalidasi Pydantic. |
 | Embedding | `intfloat/multilingual-e5-small` (CPU) | Lokal dan multibahasa. Hanya informasi (EVALUASI 4). |

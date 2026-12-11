@@ -13,13 +13,20 @@ Urutan baca disusun begini:
    Bila tidak (misalnya tanggal rata kanan di samping judul pekerjaan), tiap
    pita dibaca kiri lalu kanan sehingga tanggal tetap menempel pada entrinya.
 
-PDF tanpa teks (hasil pindai) hanya ditandai `needs_ocr`; OCR belum dibuat.
+OCR (Tesseract eng+ind lewat PyMuPDF) hanya untuk halaman yang tidak punya lapisan
+teks atau teksnya sangat sedikit (< MIN_PAGE_CHARS). Halaman hasil OCR dicatat di
+`ocr_pages` beserta waktunya; pipeline memberi tanda "dibaca lewat OCR, perlu dicek".
+Bila OCR tidak tersedia atau tetap tidak menghasilkan teks, dokumen ditandai `needs_ocr`.
 """
 
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+import os
+import shutil
+import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import pymupdf
@@ -29,6 +36,9 @@ MIN_COLUMN_LINES = 2  # minimal baris per sisi agar dianggap kolom sungguhan
 ROW_TOLERANCE = 3.0  # selisih titik tengah y agar dua baris dianggap sebaris (pt)
 MIN_PAGE_CHARS = 20  # karakter non-spasi minimal agar halaman dianggap berteks
 MIN_DOC_CHARS = 100  # karakter non-spasi minimal agar dokumen dianggap berteks
+
+OCR_LANGUAGES = "eng+ind"
+OCR_DPI = 300
 
 SINGLE_COLUMN = "single_column"
 MULTI_COLUMN = "multi_column"
@@ -72,6 +82,8 @@ class PdfText:
     needs_ocr: bool
     pages: list[PageInfo]
     blocks: list[Block]  # dalam urutan baca
+    ocr_pages: list[int] = field(default_factory=list)  # nomor halaman (mulai 1) hasil OCR
+    ocr_seconds: list[float] = field(default_factory=list)  # waktu OCR per halaman itu
 
     @property
     def layout(self) -> str:
@@ -289,15 +301,66 @@ def _non_space_len(text: str) -> int:
     return sum(1 for ch in text if not ch.isspace())
 
 
-def read_document(doc: pymupdf.Document) -> PdfText:
-    """Baca dokumen PyMuPDF yang sudah terbuka."""
+OcrFn = Callable[[pymupdf.Page, int], list[Block]]
+
+
+def tessdata_dir() -> str | None:
+    """Folder tessdata bila Tesseract terpasang (TESSDATA_PREFIX, atau cari PyMuPDF)."""
+    if not shutil.which("tesseract"):
+        return None
+    prefix = os.getenv("TESSDATA_PREFIX")
+    if prefix and Path(prefix).is_dir():
+        return prefix
+    try:
+        return pymupdf.get_tessdata()
+    except Exception:  # PyMuPDF melempar bila tessdata tidak ditemukan
+        return None
+
+
+def tesseract_ocr(page: pymupdf.Page, page_no: int) -> list[Block]:
+    """OCR satu halaman (eng+ind, 300 dpi) lalu ambil bloknya seperti teks biasa."""
+    textpage = page.get_textpage_ocr(language=OCR_LANGUAGES, dpi=OCR_DPI, full=True,
+                                     tessdata=tessdata_dir())  # fmt: skip
+    blocks: list[Block] = []
+    for block_no, raw in enumerate(page.get_text("dict", textpage=textpage)["blocks"]):
+        for line in raw.get("lines", []):
+            text = "".join(span["text"] for span in line["spans"]).strip()
+            if text:
+                blocks.append(Block(*line["bbox"], text, page_no, block_no))
+    return blocks
+
+
+def default_ocr() -> OcrFn | None:
+    """OCR Tesseract bila tersedia; None bila tidak (halaman tanpa teks -> needs_ocr)."""
+    return tesseract_ocr if tessdata_dir() else None
+
+
+def _read_page(page: pymupdf.Page, page_no: int, ocr: OcrFn | None) -> tuple:
+    """(blok terurut, berkolom, waktu OCR atau None). OCR hanya bila teks sangat sedikit."""
+    blocks = page_blocks(page, page_no)
+    seconds = None
+    if ocr is not None and _non_space_len(" ".join(b.text for b in blocks)) < MIN_PAGE_CHARS:
+        started = time.perf_counter()
+        blocks = ocr(page, page_no)
+        seconds = round(time.perf_counter() - started, 2)
+    ordered, multi = order_blocks(blocks)
+    return ordered, multi, seconds
+
+
+def read_document(doc: pymupdf.Document, ocr: OcrFn | None = None) -> PdfText:
+    """Baca dokumen PyMuPDF yang sudah terbuka. `ocr` dipakai untuk halaman tanpa teks."""
     texts: list[str] = []
     pages: list[PageInfo] = []
     ordered_all: list[Block] = []
+    ocr_pages: list[int] = []
+    ocr_seconds: list[float] = []
     for page_no, page in enumerate(doc):
-        ordered, multi = order_blocks(page_blocks(page, page_no))
+        ordered, multi, seconds = _read_page(page, page_no, ocr)
         page_text = join_blocks(ordered)
         has_text = _non_space_len(page_text) >= MIN_PAGE_CHARS
+        if seconds is not None and has_text:
+            ocr_pages.append(page_no + 1)
+            ocr_seconds.append(seconds)
         layout = MULTI_COLUMN if multi else SINGLE_COLUMN
         pages.append(PageInfo(page_no, layout, has_text, bool(page.get_images())))
         texts.append(page_text)
@@ -305,23 +368,24 @@ def read_document(doc: pymupdf.Document) -> PdfText:
     text = "\n\n".join(t for t in texts if t)
     scanned_page = any(p.has_images and not p.has_text for p in pages)
     needs_ocr = scanned_page or _non_space_len(text) < MIN_DOC_CHARS
-    return PdfText(text, doc.page_count, len(text), needs_ocr, pages, ordered_all)
+    return PdfText(text, doc.page_count, len(text), needs_ocr, pages, ordered_all,
+                   ocr_pages, ocr_seconds)  # fmt: skip
 
 
-def read_pdf(path: str | Path) -> PdfText:
-    """Baca PDF dari path."""
+def read_pdf(path: str | Path, ocr: OcrFn | None = None) -> PdfText:
+    """Baca PDF dari path. OCR hanya bila diberikan (CLI dan cache memakai teks saja)."""
     with pymupdf.open(path) as doc:
-        return read_document(doc)
+        return read_document(doc, ocr)
 
 
-def read_pdf_bytes(data: bytes) -> PdfText:
+def read_pdf_bytes(data: bytes, ocr: OcrFn | None = None) -> PdfText:
     """Baca PDF dari isi file (mis. unggahan API). ValueError bila bukan PDF yang valid."""
     try:
         doc = pymupdf.open(stream=data, filetype="pdf")
     except (pymupdf.FileDataError, RuntimeError) as exc:
         raise ValueError(f"file bukan PDF yang bisa dibaca: {exc}") from exc
     with doc:
-        return read_document(doc)
+        return read_document(doc, ocr)
 
 
 def _main() -> None:

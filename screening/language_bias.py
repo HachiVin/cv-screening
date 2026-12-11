@@ -3,6 +3,7 @@
     python -m screening.language_bias build     # PDF dari teks sumber (tanpa LLM)
     python -m screening.language_bias run       # pipeline langsung ke Groq, TANPA database
     python -m screening.language_bias retry     # coba ulang kutipan gagal (v2.2), per item
+    python -m screening.language_bias ocr       # Kandidat 4 sebagai PDF gambar (di container)
     python -m screening.language_bias compare > evaluasi/uji_bahasa.json
 
 Teks sumber `data/samples/_bias_bahasa/teks.json` (gitignored, tidak di-commit):
@@ -100,14 +101,17 @@ def build_all() -> None:
 # ---------------------------------------------------------------- run (Groq, tanpa DB)
 
 
-def run_one(pdf: Path, criteria: Criteria, factory, today: date) -> dict:
+def run_one(pdf: Path, criteria: Criteria, factory, today: date, ocr=None) -> dict:
     """Pipeline penuh langsung ke Groq (tanpa cache, tanpa database)."""
     from screening.pipeline import PipelineContext, StepRecorder, run_pipeline
 
-    ctx = PipelineContext(criteria, factory, embedder=None, cache_dir=None, today=today)
+    ctx = PipelineContext(criteria, factory, embedder=None, cache_dir=None, today=today,
+                          ocr=ocr)  # fmt: skip
     rec = StepRecorder()
     result = run_pipeline(pdf.read_bytes(), ctx, rec)
     return {
+        "ocr_halaman": result.pdf.ocr_pages,
+        "ocr_detik": result.pdf.ocr_seconds,
         "teks_tersamar": result.masked.masked_text,
         "ekstraksi": result.extraction.data.model_dump(mode="json"),
         "kutipan_ekstraksi_gagal": result.extraction.quote_failures,
@@ -183,6 +187,73 @@ def retry_all(criteria_path: Path) -> None:
         print(f"{path.stem}: {len(updated['kutipan_ulang'])} kutipan diulang, {saved} "
               f"diselamatkan, {tokens} token baru; {updated['skor_v2_1']['total']} -> "
               f"{updated['skor']['total']} {updated['skor']['category']}")  # fmt: skip
+
+
+# ---------------------------------------------------------------- OCR (D3)
+
+
+def image_only_pdf(src: Path, dst: Path, dpi: int = 200) -> None:
+    """Salin PDF sebagai gambar saja (tiap halaman dirender), tanpa lapisan teks."""
+    import pymupdf
+
+    with pymupdf.open(src) as doc, pymupdf.open() as out:
+        for page in doc:
+            pix = page.get_pixmap(dpi=dpi)
+            new = out.new_page(width=page.rect.width, height=page.rect.height)
+            new.insert_image(new.rect, pixmap=pix)
+        out.save(str(dst))
+
+
+def text_similarity(a: str, b: str) -> float:
+    """Kemiripan kata (difflib) antara dua teks setelah normalisasi, 0-1."""
+    from difflib import SequenceMatcher
+
+    return round(SequenceMatcher(None, normalize(a).split(), normalize(b).split()).ratio(), 3)
+
+
+def ocr_all(criteria_path: Path) -> None:
+    """Kandidat 4 (en, id) sebagai PDF gambar -> pipeline dengan OCR -> bandingkan."""
+    from screening.config import load_settings
+    from screening.extract import GroqClient
+    from screening.pdf_reader import default_ocr
+
+    settings, criteria, ocr = load_settings(), load_criteria(criteria_path), default_ocr()
+
+    def factory() -> GroqClient:
+        return GroqClient(settings.groq_api_key, settings.llm_model)
+
+    if ocr is None:
+        raise SystemExit("Tesseract tidak tersedia; jalankan di container app")
+    out_dir = DIR / "ocr"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    summary = []
+    for lang in LANGS:
+        text_run = json.loads((DIR / "hasil" / f"Kandidat 4 {lang}.json").read_text("utf-8"))
+        pdf = out_dir / f"Kandidat 4 {lang} gambar.pdf"
+        image_only_pdf(pdf_path(4, lang), pdf)
+        path = out_dir / f"Kandidat 4 {lang} gambar.json"
+        if not path.exists():
+            day = date.fromisoformat(text_run["tanggal"])
+            run = run_one(pdf, criteria, factory, day, ocr)
+            path.write_text(json.dumps(run, ensure_ascii=False, indent=1, default=str), "utf-8")
+        run = json.loads(path.read_text("utf-8"))
+        summary.append(compare_ocr(lang, text_run, run))
+    (out_dir / "ringkasan.json").write_text(json.dumps(summary, ensure_ascii=False, indent=1))
+    json.dump(summary, sys.stdout, ensure_ascii=False, indent=1)
+
+
+def compare_ocr(lang: str, text_run: dict, ocr_run: dict) -> dict:
+    """Versi teks vs versi OCR: kemiripan teks, ringkasan anonim keduanya, perbedaan."""
+    text = summarize_run(text_run, ocr_run["teks_tersamar"])
+    ocr = summarize_run(ocr_run, text_run["teks_tersamar"])
+    ignored = ("token", "kutipan_diterima", "v2_1", "kutipan_diulang", "kutipan_diselamatkan")
+    return {
+        "versi": lang, "ocr_halaman": ocr_run["ocr_halaman"], "ocr_detik": ocr_run["ocr_detik"],
+        "kemiripan_teks": text_similarity(text_run["teks_tersamar"], ocr_run["teks_tersamar"]),
+        "teks": text, "ocr": ocr,
+        "kolom_berbeda": [k for k in text if k not in ignored and text[k] != ocr[k]],
+        "token_ocr_run": ocr_run["token"],
+    }  # fmt: skip
 
 
 def run_all(criteria_path: Path) -> None:
@@ -316,7 +387,7 @@ NOTES = {
 
 def _main() -> None:
     parser = argparse.ArgumentParser(description="Uji bias bahasa CV (en vs id).")
-    parser.add_argument("perintah", choices=("build", "run", "retry", "compare"))
+    parser.add_argument("perintah", choices=("build", "run", "retry", "ocr", "compare"))
     parser.add_argument("--criteria", type=Path, default=Path("criteria/junior_architect.json"))
     args = parser.parse_args()
     if args.perintah == "build":
@@ -325,6 +396,8 @@ def _main() -> None:
         run_all(args.criteria)
     elif args.perintah == "retry":
         retry_all(args.criteria)
+    elif args.perintah == "ocr":
+        ocr_all(args.criteria)
     else:
         json.dump(compare_all(), sys.stdout, ensure_ascii=False, indent=2)
 

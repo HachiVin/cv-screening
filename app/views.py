@@ -34,6 +34,7 @@ FLAG_KINDS: list[tuple[str, str, tuple[str, ...]]] = [
     ("jabatan_saja", "Relevansi dari jabatan saja", ("relevansi dari jabatan saja",)),
     ("kutipan", "Kutipan tidak ditemukan", ("tidak ditemukan di cv",)),
     ("nama", "Nama tidak terdeteksi", ("nama tidak terdeteksi",)),
+    ("ocr", "Dibaca lewat OCR", ("dibaca lewat ocr",)),
     ("pendidikan", "Status pendidikan", ("status pendidikan",)),
     ("overqualified", "Kemungkinan overqualified", ("overqualified",)),
     ("klaim", "Klaim pengalaman tidak sesuai", ("klaim ",)),

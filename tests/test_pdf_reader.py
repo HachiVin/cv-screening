@@ -139,3 +139,63 @@ def test_read_pdf_bytes_rejects_non_pdf() -> None:
 
     with pytest.raises(ValueError):
         read_pdf_bytes(b"bukan pdf sama sekali")
+
+
+# ---------------------------------------------------------------- OCR (D3)
+
+
+def mixed_pdf(path: Path) -> None:
+    """Halaman 1 berteks, halaman 2 hanya gambar (hasil pindai)."""
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 50, 50), False)
+    pix.clear_with(200)
+    with pymupdf.open() as doc:
+        doc.new_page().insert_text((72, 72), "Halaman satu berisi teks pengalaman kerja " * 3)
+        doc.new_page().insert_image(pymupdf.Rect(50, 50, 300, 300), pixmap=pix)
+        doc.save(path)
+
+
+def test_ocr_only_for_pages_without_text(tmp_path: Path) -> None:
+    path = tmp_path / "campur.pdf"
+    mixed_pdf(path)
+    seen: list[int] = []
+
+    def fake_ocr(page, page_no):
+        seen.append(page_no)
+        return [Block(72, 72, 400, 84, "Teks hasil OCR dari halaman pindaian", page_no)]
+
+    result = read_pdf(path, ocr=fake_ocr)
+    assert seen == [1]  # halaman berteks tidak di-OCR
+    assert result.ocr_pages == [2] and len(result.ocr_seconds) == 1
+    assert "Teks hasil OCR" in result.text and not result.needs_ocr
+
+
+def test_ocr_without_result_still_needs_ocr(tmp_path: Path) -> None:
+    path = tmp_path / "scan.pdf"
+    pix = pymupdf.Pixmap(pymupdf.csRGB, pymupdf.IRect(0, 0, 50, 50), False)
+    pix.clear_with(200)
+    with pymupdf.open() as doc:
+        doc.new_page().insert_image(pymupdf.Rect(50, 50, 300, 300), pixmap=pix)
+        doc.save(path)
+    result = read_pdf(path, ocr=lambda page, page_no: [])
+    assert result.needs_ocr and result.ocr_pages == []
+
+
+def test_real_tesseract_reads_image_only_page(tmp_path: Path) -> None:
+    """Hanya jalan bila Tesseract terpasang (container app)."""
+    import pytest
+
+    from screening.pdf_reader import default_ocr
+
+    ocr = default_ocr()
+    if ocr is None:
+        pytest.skip("Tesseract tidak terpasang")
+    with pymupdf.open() as src:
+        src.new_page().insert_text((72, 100), "Junior Architect AutoCAD Revit", fontsize=20)
+        pix = src[0].get_pixmap(dpi=200)
+    path = tmp_path / "gambar.pdf"
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        page.insert_image(page.rect, pixmap=pix)
+        doc.save(path)
+    result = read_pdf(path, ocr=ocr)
+    assert result.ocr_pages == [1] and "AutoCAD" in result.text

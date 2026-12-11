@@ -25,7 +25,7 @@ from screening.extract import (
     extract_with_cache,
 )
 from screening.language import UNKNOWN, detect_language
-from screening.pdf_reader import PdfText, read_pdf_bytes
+from screening.pdf_reader import OcrFn, PdfText, read_pdf_bytes
 from screening.pii import NAME_NOT_FOUND_FLAG, MaskResult, mask_pii
 from screening.quote_retry import QuoteRetry
 from screening.schema import Criteria
@@ -35,7 +35,10 @@ T = TypeVar("T")
 
 
 class NeedsOcrError(RuntimeError):
-    """PDF tanpa teks (hasil pindai). OCR belum tersedia di PoC."""
+    """PDF tanpa teks yang terbaca: OCR tidak tersedia atau tidak menghasilkan teks."""
+
+
+OCR_FLAG = "dibaca lewat OCR, perlu dicek"
 
 
 class InvalidPdfError(RuntimeError):
@@ -71,6 +74,7 @@ class PipelineContext:
     cache_name: str = "cv"
     today: date = field(default_factory=date.today)
     deadline: float | None = None  # time.monotonic()
+    ocr: OcrFn | None = None  # OCR untuk halaman PDF tanpa teks; None = tidak tersedia
 
 
 @dataclass
@@ -151,10 +155,13 @@ def _short(exc: Exception) -> str:
 
 def run_pipeline(data: bytes, ctx: PipelineContext, rec: StepRecorder) -> PipelineResult:
     """Jalankan seluruh pipeline untuk isi satu file PDF."""
-    pdf = rec.run("baca_pdf", lambda: _read(data))
+    pdf = rec.run("baca_pdf", lambda: _read(data, ctx.ocr))
+    if pdf.ocr_pages:
+        rec.steps[-1].catatan = ocr_note(pdf)
     if pdf.needs_ocr:
-        rec.steps[-1].status, rec.steps[-1].catatan = "gagal", "PDF tanpa teks, perlu OCR"
-        raise NeedsOcrError("PDF tanpa teks (hasil pindai); OCR belum tersedia")
+        reason = "OCR tidak tersedia" if ctx.ocr is None else "OCR tidak menghasilkan teks"
+        rec.steps[-1].status, rec.steps[-1].catatan = "gagal", f"PDF tanpa teks ({reason})"
+        raise NeedsOcrError(f"PDF tanpa teks yang terbaca ({reason})")
     masked = rec.run("samarkan", lambda: mask_pii(pdf.text))
     language = rec.run("deteksi_bahasa", lambda: detect_language(masked.masked_text))
     extraction = rec.run("ekstraksi", lambda: _extract(masked, ctx))
@@ -164,12 +171,27 @@ def run_pipeline(data: bytes, ctx: PipelineContext, rec: StepRecorder) -> Pipeli
     record_quote_retries(rec, assessment.retries)
     similarities = _similarities(extraction, ctx, rec)
     score = rec.run("skor", lambda: _score(masked, extraction, assessment, ctx))
+    score.flags.extend(ocr_flag(pdf))
     return PipelineResult(
         pdf, masked, extraction, assessment, similarities, score, ctx.today, language
     )
 
 
-def _read(data: bytes) -> PdfText:
+def ocr_note(pdf: PdfText) -> str:
+    """Catatan jejak: halaman hasil OCR dan waktunya."""
+    pages = ", ".join(f"{p} ({s:.1f} s)" for p, s in zip(pdf.ocr_pages, pdf.ocr_seconds,
+                                                         strict=True))  # fmt: skip
+    return f"OCR halaman {pages}"
+
+
+def ocr_flag(pdf: PdfText) -> list[str]:
+    """Tanda untuk CV yang (sebagian) dibaca lewat OCR."""
+    if not pdf.ocr_pages:
+        return []
+    return [f"{OCR_FLAG} (halaman {', '.join(map(str, pdf.ocr_pages))})"]
+
+
+def _read(data: bytes, ocr: OcrFn | None = None) -> PdfText:
     """Baca PDF atau DOCX; format dikenali dari isi berkas, bukan nama."""
     kind = detect_format(data)
     if kind == DOC:
@@ -179,7 +201,7 @@ def _read(data: bytes) -> PdfText:
     if kind not in (PDF, DOCX):
         raise UnsupportedFormatError("format berkas tidak didukung; kirim PDF atau DOCX")
     try:
-        return read_pdf_bytes(data) if kind == PDF else read_docx_bytes(data)
+        return read_pdf_bytes(data, ocr) if kind == PDF else read_docx_bytes(data)
     except ValueError as exc:
         raise InvalidPdfError(str(exc)) from exc
 

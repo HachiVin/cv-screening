@@ -40,6 +40,7 @@ from screening.notify import (
     failure_notice,
     success_notice,
 )
+from screening.pdf_reader import OcrFn, default_ocr
 from screening.pipeline import (
     InvalidPdfError,
     NeedsOcrError,
@@ -73,6 +74,7 @@ class AppState:
         default_factory=lambda: DingTalkNotifier(DingTalkConfig())  # tidak dikonfigurasi
     )
     retention_days: int | None = None  # None = retensi nonaktif
+    ocr: OcrFn | None = None  # OCR Tesseract untuk halaman PDF tanpa teks
 
     @property
     def file_locations(self) -> FileLocations:
@@ -122,6 +124,8 @@ def _production_state() -> AppState:
     def factory(deadline: float | None) -> LlmClient:
         return GroqClient(llm.groq_api_key, llm.llm_model, deadline=deadline)
 
+    ocr = default_ocr()
+    log.info("OCR: %s", "Tesseract tersedia" if ocr else "tidak tersedia")
     dingtalk = load_dingtalk_config()
     log.info("notifikasi DingTalk: %s", "aktif" if dingtalk.configured else "tidak dikonfigurasi")
     log.info("retensi: %s", f"{settings.retention_days} hari" if settings.retention_days
@@ -130,7 +134,7 @@ def _production_state() -> AppState:
         repo, settings.ingest_api_key, factory, embedder, settings.pipeline_timeout,
         settings.llm_cache_dir, settings.inbox_dir, settings.dashboard_user,
         settings.dashboard_password, DingTalkNotifier(dingtalk),
-        retention_days=settings.retention_days,
+        retention_days=settings.retention_days, ocr=ocr,
     )  # fmt: skip
 
 
@@ -193,7 +197,7 @@ def ingest(
     deadline = time.monotonic() + state.pipeline_timeout
     ctx = PipelineContext(
         criteria, lambda: state.client_factory(deadline), state.embedder, state.cache_dir,
-        Path(file.filename or "cv").stem, deadline=deadline,
+        Path(file.filename or "cv").stem, deadline=deadline, ocr=state.ocr,
     )  # fmt: skip
     queue: NotificationQueue = request.app.state.notifications
     attempt = (percobaan, maks_percobaan)
@@ -273,7 +277,7 @@ def _failure_reason(exc: Exception) -> str:
     if isinstance(exc, DeadlineExceededError):
         return "melebihi batas waktu pemrosesan"
     if isinstance(exc, NeedsOcrError):
-        return "PDF tanpa teks (perlu OCR)"
+        return "PDF tanpa teks yang terbaca, juga lewat OCR"
     if isinstance(exc, UnsupportedFormatError):
         return "format berkas tidak didukung (hanya PDF atau DOCX)"
     if isinstance(exc, InvalidPdfError):
