@@ -4,74 +4,33 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{% block title %}CV Screening{% endblock %} · CV Screening</title>
-<style>
-  :root {
-    --ink: #1f2328; --muted: #59636e; --line: #d8dee4; --bg: #f6f8fa; --card: #fff;
-    --accent: #0b5cad; --ok: #1a7f37; --ok-bg: #dafbe1; --warn: #9a6700; --warn-bg: #fff8c5;
-    --bad: #cf222e; --bad-bg: #ffebe9; --info-bg: #ddf4ff;
-  }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 15px/1.5 system-ui, "Segoe UI", Roboto, sans-serif; color: var(--ink); background: var(--bg); }
-  header { background: #24292f; color: #fff; padding: 0 24px; display: flex; gap: 24px; align-items: center; height: 52px; }
-  header a { color: #fff; text-decoration: none; opacity: .85; }
-  header a:hover, header a.active { opacity: 1; text-decoration: underline; }
-  header strong { margin-right: 12px; }
-  main { max-width: 1200px; margin: 0 auto; padding: 24px; }
-  h1 { font-size: 22px; margin: 0 0 4px; }
-  h2 { font-size: 17px; margin: 0 0 12px; }
-  .sub { color: var(--muted); margin: 0 0 20px; }
-  section.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px 20px; margin-bottom: 20px; }
-  table { width: 100%; border-collapse: collapse; }
-  th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-  th { font-size: 13px; color: var(--muted); font-weight: 600; background: #fafbfc; }
-  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  tr:last-child td { border-bottom: 0; }
-  a { color: var(--accent); }
-  .badge { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 13px; font-weight: 600; white-space: nowrap; }
-  .b-Shortlist, .b-Lolos, .b-relevan { background: var(--ok-bg); color: var(--ok); }
-  .b-Perlu-ditinjau, .b-sebagian { background: var(--warn-bg); color: var(--warn); }
-  .b-Tidak-lolos, .b-Gugur, .b-tidak, .b-gagal { background: var(--bad-bg); color: var(--bad); }
-  .b-netral { background: #eaeef2; color: var(--muted); }
-  .b-antre, .b-sedang-diproses { background: var(--info-bg); color: var(--accent); }
-  .muted { color: var(--muted); }
-  .small { font-size: 13px; }
-  .info { background: var(--info-bg); border-radius: 6px; padding: 8px 12px; font-size: 13px; }
-  .notice { background: #e8f3ec; border-radius: 6px; padding: 8px 12px; }
-  .error { background: var(--bad-bg); color: var(--bad); border-radius: 6px; padding: 8px 12px; }
-  .rejected { color: var(--bad); font-weight: 600; }
-  s.quote { color: var(--muted); }
-  form.filters { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; margin-bottom: 16px; }
-  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
-  select, input[type=text], textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
-  textarea { width: 100%; min-height: 70px; }
-  button, .button { font: inherit; padding: 6px 14px; border-radius: 6px; border: 1px solid #1f6feb; background: #1f6feb; color: #fff; cursor: pointer; text-decoration: none; display: inline-block; }
-  button.danger { background: var(--bad); border-color: var(--bad); }
-  .button.secondary { background: #fff; color: var(--ink); border-color: var(--line); }
-  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-  @media (max-width: 800px) { .grid2 { grid-template-columns: 1fr; } }
-  dl { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
-  dt { color: var(--muted); }
-  dd { margin: 0; }
-  ul.flags { margin: 0; padding-left: 18px; }
-  .headline { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
-  .score { font-size: 28px; font-weight: 700; }
-</style>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
 </head>
 <body>
-<header>
-  <strong>CV Screening</strong>
+{% set path = request.url.path %}
+<header class="navbar">
+  <a class="navbar-brand" href="/">CV Screening</a>
   {% if request.state.user %}
-  <a href="/" class="{{ 'active' if request.url.path == '/' }}">Kandidat</a>
-  <a href="/kriteria" class="{{ 'active' if request.url.path == '/kriteria' }}">Kriteria</a>
-  <a href="/audit" class="{{ 'active' if request.url.path == '/audit' }}">Audit</a>
-  <a href="/ekspor.csv">Ekspor CSV</a>
-  <span>{{ request.state.user }}</span>
-  <form method="post" action="/logout"><input type="hidden" name="csrf_token" value="{{ request.state.csrf }}"><button type="submit">Logout</button></form>
+  <nav class="navbar-links" aria-label="Menu utama">
+    <a href="/" {% if path == '/' or path.startswith('/kandidat') %}aria-current="page"{% endif %}>Kandidat</a>
+    <a href="/kriteria" {% if path == '/kriteria' %}aria-current="page"{% endif %}>Kriteria</a>
+    <a href="/audit" {% if path == '/audit' %}aria-current="page"{% endif %}>Audit</a>
+  </nav>
+  <div class="navbar-user">
+    <span>{{ request.state.user }}</span>
+    <form method="post" action="/logout">
+      <input type="hidden" name="csrf_token" value="{{ request.state.csrf }}">
+      <button type="submit" class="btn btn-on-dark">Logout</button>
+    </form>
+  </div>
   {% endif %}
 </header>
-<main>
-{% if demo %}<p class="notice">Mode demo anonim: nama kandidat dan perusahaan diganti, data pribadi disembunyikan. Data di database tidak diubah.</p>{% endif %}
+{% block main %}
+<main class="page">
+{% if demo %}<p class="alert alert-info">Mode demo anonim: nama kandidat dan perusahaan diganti, data pribadi disembunyikan. Data di database tidak diubah.</p>{% endif %}
 {% block content %}{% endblock %}
 </main>
+{% endblock %}
 </body>
 </html>

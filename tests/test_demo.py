@@ -129,3 +129,13 @@ def test_company_letters_per_candidate_and_legal_form_variants() -> None:
     )
     assert mask.text("membangun jayanya") == "membangun jayanya"  # hanya kata utuh
     assert demo.letter(25) == "Z" and demo.letter(26) == "AA"
+
+
+def test_demo_search_matches_label_only(demo_app) -> None:
+    client, *_ = demo_app
+    assert "/kandidat/1" in client.get("/?cari=kandidat 3").text
+    by_real_name = client.get("/?cari=Rina").text
+    assert "/kandidat/1" not in by_real_name and "cocok dengan filter" in by_real_name
+    exported = client.get("/ekspor.csv?cari=Rina").text.strip().splitlines()
+    assert len(exported) == 1  # hanya header
+    assert "Kandidat 3" in client.get("/ekspor.csv?cari=kandidat%203").text

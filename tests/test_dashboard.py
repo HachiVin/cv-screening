@@ -320,3 +320,36 @@ def test_detail_shows_tool_evidence_per_tool(app_client) -> None:
     for label in {views.EVIDENCE_LABELS[v] for v in evidence.values()}:
         assert label in html
     assert views.tool_rows({}, repo.get_candidate(1)["kriteria"]) == []  # skor v1
+
+
+def test_list_summary_counts_all_candidates() -> None:
+    rows = [{"status": "selesai", "kategori": c} for c in
+            ("Shortlist", "Perlu ditinjau", "Perlu ditinjau", "Tidak lolos")]  # fmt: skip
+    rows += [{"status": "antre"}, {"status": "sedang diproses"}, {"status": "gagal"}]
+    assert views.list_summary(rows) == {"total": 4, "Shortlist": 1, "Perlu ditinjau": 2,
+                                        "Tidak lolos": 1, "proses": 2}  # fmt: skip
+
+
+def test_navbar_and_list_toolbar(app_client) -> None:
+    client, _ = app_client
+    html = client.get("/").text
+    nav = html.split('<nav class="navbar-links"')[1].split("</header>")[0]
+    assert ">Kandidat<" in nav and ">Kriteria<" in nav and ">Audit<" in nav
+    assert "ekspor.csv" not in nav and HR_USER in nav and 'action="/logout"' in nav
+    assert 'class="summary"' in html and 'id="cari"' in html and 'for="cari"' in html
+    assert 'data-href="/kandidat/1"' in html and "style=" not in html
+
+
+def test_search_and_filtered_export(app_client) -> None:
+    client, _ = app_client
+    assert "/kandidat/1" in client.get("/?cari=rina").text
+    miss = client.get("/?cari=tidak-ada")
+    assert "/kandidat/1" not in miss.text and "cocok dengan filter" in miss.text
+    assert (
+        'href="/ekspor.csv?kategori=&amp;tanda=&amp;urut=skor_turun&amp;cari=tidak-ada"'
+        in miss.text
+    )
+    assert len(client.get("/ekspor.csv?cari=tidak-ada").text.strip().splitlines()) == 1
+    assert "Rina" in client.get("/ekspor.csv?cari=rina").text
+    other = next(c for c in views.CATEGORIES if c not in client.get("/ekspor.csv").text)
+    assert len(client.get(f"/ekspor.csv?kategori={other}").text.strip().splitlines()) == 1

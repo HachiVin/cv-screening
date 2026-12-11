@@ -107,10 +107,17 @@ def decision_text(decision: dict | None, system_category: str | None) -> str:
 
 
 def candidate_rows(
-    rows: list[dict], kategori: str = "", tanda: str = "", urut: str = "skor_turun"
+    rows: list[dict],
+    kategori: str = "",
+    tanda: str = "",
+    urut: str = "skor_turun",
+    cari: str = "",
 ) -> tuple[list[dict], list[dict]]:
-    """(kandidat selesai yang lolos filter, kandidat gagal/diproses)."""
-    done, other = [], []
+    """(kandidat selesai yang lolos filter, kandidat gagal/diproses).
+
+    `cari` dicocokkan dengan nama yang tampil (dalam mode demo: label "Kandidat N",
+    karena baris sudah dianonimkan sebelum sampai di sini)."""
+    done, other, needle = [], [], cari.strip().casefold()
     for row in rows:
         if row["status"] != "selesai":
             available = row.get("tersedia_pada")
@@ -121,11 +128,21 @@ def candidate_rows(
         kinds = {flag_kind(f) for f in row["tanda"]}
         if (kategori and row["kategori"] != kategori) or (tanda and tanda not in kinds):
             continue
+        if needle and needle not in display_name(row.get("nama")).casefold():
+            continue
         done.append(_summary_row(row))
     key = {"skor_turun": lambda r: -r["total"], "skor_naik": lambda r: r["total"],
            "masuk": lambda r: r["diterima_pada"]}.get(urut, lambda r: -r["total"])  # fmt: skip
     ranked = [{**row, "peringkat": i} for i, row in enumerate(sorted(done, key=key), start=1)]
     return ranked, other
+
+
+def list_summary(rows: list[dict]) -> dict[str, int]:
+    """Ringkasan di atas tabel: semua kandidat (tanpa filter)."""
+    done = [r for r in rows if r["status"] == "selesai"]
+    summary = {"total": len(done)} | {c: sum(r["kategori"] == c for r in done) for c in CATEGORIES}
+    summary["proses"] = sum(r["status"] in ("antre", "sedang diproses") for r in rows)
+    return summary
 
 
 def _summary_row(row: dict) -> dict:
@@ -274,13 +291,16 @@ CSV_COLUMNS = [
 ]  # fmt: skip
 
 
-def export_csv(rows: list[dict], questions: dict[int, list[str]] | None = None) -> str:
+def export_csv(rows: list[dict], questions: dict[int, list[str]] | None = None,
+               keep_order: bool = False) -> str:  # fmt: skip
     """CSV hasil screening. Data pribadi hanya nama, tanpa kontak.
-    `questions`: pertanyaan wawancara per kandidat_id."""
+    `questions`: pertanyaan wawancara per kandidat_id. `keep_order`: pakai urutan `rows`
+    (urutan tampil di dashboard), bukan skor tertinggi."""
     buffer = io.StringIO()
     writer = csv.DictWriter(buffer, fieldnames=CSV_COLUMNS)
     writer.writeheader()
-    for row in sorted((r for r in rows if r["status"] == "selesai"), key=lambda r: -r["total"]):
+    done = [r for r in rows if r["status"] == "selesai"]
+    for row in done if keep_order else sorted(done, key=lambda r: -r["total"]):
         decision = row.get("keputusan") or {}
         gates = row.get("gerbang") or {}
         writer.writerow({

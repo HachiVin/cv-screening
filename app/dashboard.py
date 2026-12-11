@@ -8,6 +8,7 @@ Data pribadi asli tampil di sini untuk HR, tetapi tidak pernah dikirim ke LLM.
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
@@ -40,14 +41,17 @@ def _demo(request: Request) -> bool:
 
 @router.get("/", response_class=HTMLResponse)
 def index(request: Request, kategori: str = "", tanda: str = "", urut: str = "skor_turun",
-          dihapus: str = ""):  # fmt: skip
-    """Daftar kandidat dengan filter kategori/tanda dan urutan skor."""
+          cari: str = "", dihapus: str = ""):  # fmt: skip
+    """Daftar kandidat: ringkasan, filter kategori/tanda, urutan, dan cari nama."""
     rows = _repo(request).list_candidates()
     if _demo(request):
         rows = [demo.anonymize_list_row(r) for r in rows]
-    done, other = views.candidate_rows(rows, kategori, tanda, urut)
+    done, other = views.candidate_rows(rows, kategori, tanda, urut, cari)
+    filters = {"kategori": kategori, "tanda": tanda, "urut": urut, "cari": cari.strip()}
+    active = {k: v for k, v in filters.items() if v and (k, v) != ("urut", "skor_turun")}
     return templates.TemplateResponse(request, "index.html", {
-        "kandidat": done, "lainnya": other, "kategori": kategori, "tanda": tanda, "urut": urut,
+        "kandidat": done, "lainnya": other, **filters, "ringkasan": views.list_summary(rows),
+        "filter_aktif": bool(active), "ekspor_url": "/ekspor.csv?" + urlencode(filters),
         "dihapus": dihapus if dihapus.isdigit() else "", "demo": _demo(request),
     })  # fmt: skip
 
@@ -127,16 +131,21 @@ def audit(request: Request):
 
 
 @router.get("/ekspor.csv")
-def export(request: Request) -> Response:
-    """CSV hasil screening termasuk keputusan HR (nama saja, tanpa kontak)."""
+def export(request: Request, kategori: str = "", tanda: str = "", urut: str = "skor_turun",
+           cari: str = "") -> Response:  # fmt: skip
+    """CSV hasil screening sesuai filter aktif di daftar, termasuk keputusan HR (nama saja,
+    tanpa kontak). Dalam mode demo, `cari` dicocokkan dengan label yang tampil."""
     repo = _repo(request)
-    rows = repo.list_candidates()
-    details = {r["id"]: repo.get_candidate(r["id"]) or {} for r in rows
-               if r["status"] == "selesai"}  # fmt: skip
+    raw = repo.list_candidates()
+    shown = [demo.anonymize_list_row(r) for r in raw] if _demo(request) else raw
+    ranked, _ = views.candidate_rows(shown, kategori, tanda, urut, cari)
+    by_id = {r["id"]: r for r in raw}
+    rows = [by_id[r["id"]] for r in ranked]
+    details = {r["id"]: repo.get_candidate(r["id"]) or {} for r in rows}
     questions = {cid: views.interview_questions(d) for cid, d in details.items()}
     if _demo(request):
         rows, questions = demo.anonymize_export(rows, questions, details)
-    body = views.export_csv(rows, questions)
+    body = views.export_csv(rows, questions, keep_order=True)
     return Response(
         "﻿" + body,  # BOM supaya Excel membaca UTF-8
         media_type="text/csv; charset=utf-8",

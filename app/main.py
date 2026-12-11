@@ -23,6 +23,7 @@ from typing import Annotated
 
 from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 
 from app.auth import LoginRequired, LoginThrottle, require_dashboard_login
 from app.dashboard import router as dashboard_router
@@ -109,6 +110,7 @@ def create_app(state: AppState | None = None) -> FastAPI:
     app.include_router(inbox_router, dependencies=[Depends(require_api_key)])
     app.add_api_route("/retensi/jalankan", run_retention_now, methods=["POST"],
                       dependencies=[Depends(require_api_key)])  # fmt: skip
+    app.mount("/static", StaticFiles(directory=Path(__file__).parent / "static"), name="static")
     app.include_router(login_router)
     app.include_router(dashboard_router, dependencies=[Depends(require_dashboard_login)])
     app.add_exception_handler(LoginRequired, _to_login)

@@ -1,28 +1,40 @@
 {% extends "base.html" %}
+{% from "_ui.html" import status, empty %}
 {% block title %}Kandidat{% endblock %}
-{% macro badge(text) %}<span class="badge b-{{ (text or 'netral') | replace(' ', '-') }}">{{ text or '-' }}</span>{% endmacro %}
 {% block content %}
-<h1>Kandidat</h1>
-<p class="sub">Skor dan kategori dihitung oleh sistem; keputusan akhir ada di tangan HR.</p>
-{% if dihapus %}<p class="notice">Data kandidat #{{ dihapus }} sudah dihapus.</p>{% endif %}
+<div class="page-header">
+  <div>
+    <h1>Kandidat</h1>
+    <p class="muted">Skor dan kategori dihitung sistem. Keputusan akhir ada di HR.</p>
+  </div>
+</div>
+{% if dihapus %}<p class="alert alert-info" role="status">Data kandidat #{{ dihapus }} sudah dihapus.</p>{% endif %}
 
-<section class="card">
-  <form class="filters" method="get" action="/">
-    <div>
+<section class="summary" aria-label="Ringkasan">
+  <div class="summary-item"><span class="summary-label">Total selesai</span><span class="summary-value">{{ ringkasan.total }}</span></div>
+  <div class="summary-item is-shortlist"><span class="summary-label">Shortlist</span><span class="summary-value">{{ ringkasan['Shortlist'] }}</span></div>
+  <div class="summary-item is-review"><span class="summary-label">Perlu ditinjau</span><span class="summary-value">{{ ringkasan['Perlu ditinjau'] }}</span></div>
+  <div class="summary-item is-reject"><span class="summary-label">Tidak lolos</span><span class="summary-value">{{ ringkasan['Tidak lolos'] }}</span></div>
+  <div class="summary-item"><span class="summary-label">Antre / diproses</span><span class="summary-value">{{ ringkasan.proses }}</span></div>
+</section>
+
+<section class="card card-flush">
+  <form class="toolbar" method="get" action="/" role="search">
+    <div class="field">
       <label for="kategori">Kategori sistem</label>
       <select id="kategori" name="kategori">
         <option value="">Semua</option>
         {% for c in categories %}<option value="{{ c }}" {{ 'selected' if c == kategori }}>{{ c }}</option>{% endfor %}
       </select>
     </div>
-    <div>
+    <div class="field">
       <label for="tanda">Tanda</label>
       <select id="tanda" name="tanda">
         <option value="">Semua</option>
         {% for key, label in flag_labels.items() if key != 'rutin' %}<option value="{{ key }}" {{ 'selected' if key == tanda }}>{{ label }}</option>{% endfor %}
       </select>
     </div>
-    <div>
+    <div class="field">
       <label for="urut">Urutkan</label>
       <select id="urut" name="urut">
         <option value="skor_turun" {{ 'selected' if urut == 'skor_turun' }}>Skor tertinggi</option>
@@ -30,79 +42,96 @@
         <option value="masuk" {{ 'selected' if urut == 'masuk' }}>Waktu masuk</option>
       </select>
     </div>
-    <button type="submit">Terapkan</button>
-    {% if kategori or tanda or urut != 'skor_turun' %}<a class="button secondary" href="/">Reset</a>{% endif %}
+    <div class="field field-search">
+      <label for="cari">Cari nama</label>
+      <input type="search" id="cari" name="cari" value="{{ cari }}" autocomplete="off">
+    </div>
+    <div class="btn-row">
+      <button type="submit" class="btn btn-primary">Terapkan</button>
+      {% if filter_aktif %}<a class="btn btn-secondary" href="/">Reset</a>{% endif %}
+      <a class="btn btn-secondary" href="{{ ekspor_url }}">Ekspor CSV</a>
+    </div>
   </form>
 
-  <table>
+  {% if kandidat %}
+  <div class="table-wrap">
+  <table class="table">
     <thead><tr>
-      <th class="num" title="Peringkat sesuai urutan tampil">No.</th><th>Nama</th><th>Sumber</th><th>Masuk (WIB)</th><th class="num">Skor</th>
-      <th>Kategori sistem</th><th class="num" title="Tidak termasuk konfirmasi rutin yang dimiliki semua kandidat">Tanda*</th>
-      <th>Keputusan HR</th>
+      <th class="num" scope="col">No.</th><th scope="col">Nama</th><th scope="col">Sumber</th>
+      <th scope="col">Masuk (WIB)</th><th class="num" scope="col">Skor</th>
+      <th scope="col">Kategori sistem</th><th class="num" scope="col">Tanda*</th>
+      <th scope="col">Keputusan HR</th>
     </tr></thead>
     <tbody>
     {% for k in kandidat %}
-      <tr>
+      <tr class="row-link" data-href="/kandidat/{{ k.id }}">
         <td class="num">{{ k.peringkat }}</td>
         <td><a href="/kandidat/{{ k.id }}">{{ k.nama_tampil }}</a></td>
         <td>{{ k.sumber }}</td>
-        <td>{{ k.masuk }}</td>
-        <td class="num"><strong>{{ '%.1f' | format(k.total) }}</strong></td>
-        <td>{{ badge(k.kategori) }}</td>
+        <td class="nowrap">{{ k.masuk }}</td>
+        <td class="num total">{{ '%.1f' | format(k.total) }}</td>
+        <td>{{ status(k.kategori) }}</td>
         <td class="num">{{ k.jumlah_tanda }}</td>
-        <td>{% if k.kategori_akhir %}{{ badge(k.kategori_akhir) }} <span class="small muted">{{ k.keputusan_teks.split(':')[0] }}</span>{% else %}<span class="muted">Belum ditinjau</span>{% endif %}</td>
+        <td>{% if k.kategori_akhir %}{{ status(k.kategori_akhir) }} <span class="small muted">{{ k.keputusan_teks.split(':')[0] }}</span>{% else %}<span class="muted">Belum ditinjau</span>{% endif %}</td>
       </tr>
-    {% else %}
-      <tr><td colspan="8" class="muted">Tidak ada kandidat yang cocok dengan filter.</td></tr>
     {% endfor %}
     </tbody>
   </table>
-  <p class="small muted">* Jumlah tanda tidak termasuk konfirmasi rutin (ketersediaan bergabung, soft skill) yang dimiliki semua kandidat.</p>
+  </div>
+  <p class="card-note small muted">* Tanpa konfirmasi rutin (ketersediaan bergabung, soft skill) yang dimiliki semua kandidat. Ekspor CSV mengikuti filter yang aktif.</p>
+  {% elif ringkasan.total %}
+  {{ empty('Tidak ada kandidat yang cocok dengan filter.', 'Ubah filter atau pilih Reset.') }}
+  {% else %}
+  {{ empty('Belum ada kandidat yang selesai diproses.', 'CV masuk lewat form n8n, folder inbox, atau /ingest.') }}
+  {% endif %}
 </section>
 
 {% set antrean = lainnya | selectattr('status', 'in', ['antre', 'sedang diproses']) | list %}
 {% set gagal = lainnya | selectattr('status', 'equalto', 'gagal') | list %}
 {% if antrean %}
-<section class="card">
+<section class="card card-flush">
   <h2>Dalam antrean / sedang diproses</h2>
-  <table>
-    <thead><tr><th>ID</th><th>Sumber</th><th>Masuk (WIB)</th><th>Status</th>
-      <th class="num" title="Berapa kali sudah diambil worker">Percobaan</th>
-      <th title="Setelah kuota LLM habis (429), CV menunggu sesuai Retry-After">Diproses mulai (WIB)</th>
-      <th>Worker</th><th>Keterangan</th></tr></thead>
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th class="num" scope="col">ID</th><th scope="col">Sumber</th><th scope="col">Masuk (WIB)</th><th scope="col">Status</th>
+      <th class="num" scope="col">Percobaan</th><th scope="col">Diproses mulai (WIB)</th>
+      <th scope="col">Worker</th><th scope="col">Keterangan</th></tr></thead>
     <tbody>
     {% for k in antrean %}
       <tr>
-        <td>{{ k.id }}</td><td>{{ k.sumber }}</td><td>{{ k.masuk }}</td>
-        <td>{{ badge(k.status) }}</td>
+        <td class="num">{{ k.id }}</td><td>{{ k.sumber }}</td><td class="nowrap">{{ k.masuk }}</td>
+        <td>{{ status(k.status) }}</td>
         <td class="num">{{ k.percobaan if k.percobaan is not none else '-' }}</td>
-        <td>{{ k.tersedia if k.status == 'antre' and k.tersedia else '-' }}</td>
+        <td class="nowrap">{{ k.tersedia if k.status == 'antre' and k.tersedia else '-' }}</td>
         <td>{{ k.worker or '-' }}</td>
         <td class="small">{{ k.error or '-' }}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
-  <p class="small muted">Muat ulang halaman untuk melihat status terbaru.</p>
+  </div>
+  <p class="card-note small muted">Diproses mulai: setelah kuota LLM habis (429), CV menunggu sesuai Retry-After. Muat ulang halaman untuk status terbaru.</p>
 </section>
 {% endif %}
 
 {% if gagal %}
-<section class="card">
+<section class="card card-flush">
   <h2>Gagal diproses</h2>
-  <table>
-    <thead><tr><th>ID</th><th>Sumber</th><th>Masuk (WIB)</th><th>Status</th><th>Keterangan</th></tr></thead>
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th class="num" scope="col">ID</th><th scope="col">Sumber</th><th scope="col">Masuk (WIB)</th><th scope="col">Status</th><th scope="col">Keterangan</th></tr></thead>
     <tbody>
     {% for k in gagal %}
-      <tr>
-        <td><a href="/kandidat/{{ k.id }}">{{ k.id }}</a></td><td>{{ k.sumber }}</td><td>{{ k.masuk }}</td>
-        <td>{{ badge(k.status) }}</td>
+      <tr class="row-link" data-href="/kandidat/{{ k.id }}">
+        <td class="num"><a href="/kandidat/{{ k.id }}">{{ k.id }}</a></td><td>{{ k.sumber }}</td><td class="nowrap">{{ k.masuk }}</td>
+        <td>{{ status(k.status) }}</td>
         <td class="small">{{ k.error or '-' }}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
-  <p class="small muted">Kandidat gagal bisa diproses ulang dengan mengirim file yang sama ke /ingest.</p>
+  </div>
+  <p class="card-note small muted">Kandidat gagal bisa diproses ulang dengan mengirim file yang sama ke /ingest.</p>
 </section>
 {% endif %}
 {% endblock %}
