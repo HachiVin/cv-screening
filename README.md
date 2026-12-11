@@ -72,6 +72,10 @@ Worker (WORKER_COUNT thread, ambil CV dengan FOR UPDATE SKIP LOCKED):
   9 CV dari folder dipindah ke diproses/ atau gagal/
 ```
 
+Kuota Groq (429) bukan kegagalan: CV kembali ke antrean sesuai Retry-After, dan
+semua worker berbagi satu pengatur laju (token dan permintaan per menit). Notifikasi
+"gagal" baru dikirim bila CV gagal permanen.
+
 Status: `antre` → `sedang diproses` → `selesai` | `gagal`, lihat
 `GET /kandidat/{id}/status` (X-API-Key) atau tabel "Dalam antrean / sedang diproses"
 di dashboard. Antrean tahan restart: CV yang macet dikembalikan ke antrean saat app
@@ -135,6 +139,8 @@ Isi `.env` sendiri. File ini ada di `.gitignore` dan tidak boleh di-commit.
 | `DASHBOARD_URL` | Opsional. Alamat dashboard untuk tautan di notifikasi (bawaan `http://127.0.0.1:8200`). |
 | `PIPELINE_TIMEOUT`, `LLM_CACHE_DIR`, `INBOX_DIR` | Opsional, biarkan kosong |
 | `WORKER_COUNT` | Jumlah worker antrean (bawaan 1; kuota Groq gratis kecil) |
+| `GROQ_TPM`, `GROQ_RPM` | Pengatur laju bersama semua worker (bawaan 8000 token dan 30 permintaan per menit, batas free tier `openai/gpt-oss-20b`; sumber di PRD 3) |
+| `MAKS_PERCOBAAN` | Berapa kali CV dikembalikan ke antrean karena 429 sebelum gagal permanen (bawaan 5) |
 
 ### 2. Jalankan layanan
 

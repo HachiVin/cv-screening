@@ -12,6 +12,14 @@ ROOT = Path(__file__).resolve().parent.parent
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
 DEFAULT_PIPELINE_TIMEOUT = 240.0  # detik untuk satu CV di worker
 DEFAULT_WORKER_COUNT = 1  # kuota Groq gratis kecil; lebih banyak worker tidak mempercepat
+# Batas Groq free tier untuk openai/gpt-oss-20b menurut tabel di
+# https://console.groq.com/docs/rate-limits (dibaca 2026-12-11): 30 RPM, 8K TPM, 1K RPD,
+# 200K TPD. Cocok dengan yang terukur di EVALUASI 5: panggilan 3-5 ribu token kena 429
+# setelah sekitar dua panggilan per menit. Batas sebenarnya per organisasi ada di
+# https://console.groq.com/settings/limits; ubah GROQ_TPM/GROQ_RPM bila berbeda.
+DEFAULT_GROQ_TPM = 8000
+DEFAULT_GROQ_RPM = 30
+DEFAULT_MAX_ATTEMPTS = 5  # 429 berturut-turut sebelum CV dinyatakan gagal permanen
 
 
 @dataclass(frozen=True)
@@ -36,6 +44,9 @@ class AppSettings:
     dashboard_password: str = field(default="", repr=False)
     retention_days: int | None = None  # RETENSI_HARI; kosong = retensi nonaktif
     worker_count: int = DEFAULT_WORKER_COUNT  # WORKER_COUNT: thread worker antrean
+    groq_tpm: int = DEFAULT_GROQ_TPM  # GROQ_TPM: token per menit (pengatur laju bersama)
+    groq_rpm: int = DEFAULT_GROQ_RPM  # GROQ_RPM: permintaan per menit
+    max_attempts: int = DEFAULT_MAX_ATTEMPTS  # MAKS_PERCOBAAN: 429 sebelum gagal permanen
 
 
 def _require(*names: str) -> None:
@@ -66,6 +77,9 @@ def load_app_settings() -> AppSettings:
         dashboard_password=os.getenv("DASHBOARD_PASSWORD", ""),
         retention_days=parse_retention_days(os.getenv("RETENSI_HARI", "")),
         worker_count=parse_positive_int("WORKER_COUNT", DEFAULT_WORKER_COUNT),
+        groq_tpm=parse_positive_int("GROQ_TPM", DEFAULT_GROQ_TPM),
+        groq_rpm=parse_positive_int("GROQ_RPM", DEFAULT_GROQ_RPM),
+        max_attempts=parse_positive_int("MAKS_PERCOBAAN", DEFAULT_MAX_ATTEMPTS),
     )
 
 

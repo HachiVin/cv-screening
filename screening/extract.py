@@ -104,6 +104,10 @@ class QuotaExceededError(RuntimeError):
         self.retry_after = retry_after
 
 
+class RequestTooLargeError(QuotaExceededError):
+    """Satu permintaan melebihi batas token per menit (413): mengulang tidak membantu."""
+
+
 class DeadlineExceededError(RuntimeError):
     """Batas waktu proses habis (mis. satu permintaan /ingest)."""
 
@@ -117,7 +121,7 @@ class LlmResponse:
     prompt_tokens: int
     completion_tokens: int
     truncated: bool = False  # finish_reason == "length"
-    waited_seconds: float = 0.0  # jeda karena 429, tidak dihitung sebagai waktu panggilan
+    waited_seconds: float = 0.0  # jeda 429 atau pengatur laju; tidak dihitung waktu panggilan
 
 
 class LlmClient(Protocol):
@@ -389,9 +393,11 @@ class GroqClient:
 
     def __init__(
         self, api_key: str, model: str, sleep: Callable[[float], None] = time.sleep,
-        deadline: float | None = None,
+        deadline: float | None = None, rate_limit_retries: int = MAX_RATE_LIMIT_RETRIES,
     ):  # fmt: skip
-        """`deadline`: batas waktu (time.monotonic()); jeda 429 tidak boleh melewatinya."""
+        """`deadline`: batas waktu (time.monotonic()); jeda 429 tidak boleh melewatinya.
+        `rate_limit_retries`: berapa kali 429 ditunggu di sini. Worker antrean memakai 0:
+        429 langsung dilempar dan CV dikembalikan ke antrean sesuai Retry-After."""
         from openai import OpenAI
 
         from screening.config import GROQ_BASE_URL
@@ -404,13 +410,14 @@ class GroqClient:
         self._model = model
         self._sleep = sleep
         self._deadline = deadline
+        self._retries = rate_limit_retries
 
     def complete(self, messages: list[dict[str, str]]) -> LlmResponse:
         """Kirim pesan; tunggu dan ulangi bila kena 429, maksimal beberapa kali."""
         from openai import APIStatusError, BadRequestError, RateLimitError
 
         waited = 0.0
-        for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
+        for attempt in range(self._retries + 1):
             self._check_deadline(0.0)
             try:
                 return self._create(messages, waited)
@@ -426,7 +433,7 @@ class GroqClient:
             except APIStatusError as exc:
                 if exc.status_code != 413:
                     raise
-                raise QuotaExceededError(
+                raise RequestTooLargeError(
                     "Permintaan melebihi batas token per menit Groq (413): teks CV plus jawaban "
                     "terlalu besar untuk satu permintaan di free tier."
                 ) from exc
@@ -435,7 +442,7 @@ class GroqClient:
     def _wait_or_raise(self, exc: Exception, attempt: int) -> float:
         """Tunggu sesuai retry-after; bila terlalu lama atau sudah berulang, hentikan."""
         wait = retry_after_seconds(exc)
-        if wait > MAX_RATE_LIMIT_WAIT or attempt == MAX_RATE_LIMIT_RETRIES:
+        if wait > MAX_RATE_LIMIT_WAIT or attempt >= self._retries:
             raise QuotaExceededError(
                 f"Kuota Groq tercapai (429). Coba lagi setelah ~{wait:.0f} detik; "
                 "bila berulang, kemungkinan batas token harian free tier habis.",

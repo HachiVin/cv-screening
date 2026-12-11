@@ -62,6 +62,7 @@ class AppState:
     retention_days: int | None = None  # None = retensi nonaktif
     ocr: OcrFn | None = None  # OCR Tesseract untuk halaman PDF tanpa teks
     worker_count: int = 0  # 0 = tanpa thread worker (test memproses antrean sendiri)
+    max_attempts: int = 5  # 429 berturut-turut sebelum CV gagal permanen
 
     @property
     def file_locations(self) -> FileLocations:
@@ -111,6 +112,7 @@ def _production_state() -> AppState:
     from screening.db import PostgresRepository
     from screening.embed import E5Embedder, embedding_available
     from screening.extract import GroqClient
+    from screening.rate_limit import RateLimitedClient, TokenRateLimiter
 
     settings, llm = load_app_settings(), load_settings()
     repo = PostgresRepository(settings.database_url)
@@ -121,8 +123,13 @@ def _production_state() -> AppState:
     if embedder is not None:
         embedder.encode(["query: pemanasan model"])  # unduh/muat model sekali saat start
 
+    limiter = TokenRateLimiter(settings.groq_tpm, settings.groq_rpm)  # bersama semua worker
+    log.info("pengatur laju Groq: %d token/menit, %d permintaan/menit", limiter.tpm, limiter.rpm)
+
     def factory(deadline: float | None) -> LlmClient:
-        return GroqClient(llm.groq_api_key, llm.llm_model, deadline=deadline)
+        groq = GroqClient(llm.groq_api_key, llm.llm_model, deadline=deadline,
+                          rate_limit_retries=0)  # 429 -> kembali ke antrean  # fmt: skip
+        return RateLimitedClient(groq, limiter, deadline)
 
     ocr = default_ocr()
     log.info("OCR: %s", "Tesseract tersedia" if ocr else "tidak tersedia")
@@ -135,6 +142,7 @@ def _production_state() -> AppState:
         settings.llm_cache_dir, settings.inbox_dir, settings.dashboard_user,
         settings.dashboard_password, DingTalkNotifier(dingtalk),
         retention_days=settings.retention_days, ocr=ocr, worker_count=settings.worker_count,
+        max_attempts=settings.max_attempts,
     )  # fmt: skip
 
 

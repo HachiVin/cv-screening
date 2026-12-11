@@ -255,6 +255,15 @@ def test_groq_long_wait_raises_clear_error() -> None:
         client.complete([])
 
 
+def test_groq_for_worker_raises_429_at_once_with_retry_after() -> None:
+    sleeps: list[float] = []
+    client = _groq_with(_rate_limit("12"), sleeps=sleeps)
+    client._retries = 0  # seperti di worker antrean: tidak menunggu di sini
+    with pytest.raises(QuotaExceededError) as info:
+        client.complete([])
+    assert sleeps == [] and info.value.retry_after == 12.0
+
+
 def test_failed_generation_is_read_from_groq_error() -> None:
     class Fake(Exception):
         body = {"error": {"code": "json_validate_failed", "failed_generation": "{rusak"}}

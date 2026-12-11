@@ -30,9 +30,12 @@ Masuk:
     alasan utama, maksimal 3 pertanyaan wawancara yang disarankan (5.4), dan
     tautan detail di dashboard. Tanpa email, telepon, alamat,
     maupun tautan pribadi.
-  - Gagal diproses: maksimal 1 pesan per kandidat. Kegagalan karena kuota LLM
-    (429) hanya dinotifikasi bila percobaan terakhir dari n8n juga 429;
-    kegagalan lain (PDF rusak, timeout, error lain) langsung dinotifikasi.
+  - Gagal diproses: maksimal 1 pesan per kandidat. Kuota LLM (429) bukan
+    kegagalan: CV dikembalikan ke antrean dengan jeda sesuai Retry-After, dan baru
+    dinotifikasi bila gagal permanen setelah `MAKS_PERCOBAAN` (bawaan 5) percobaan.
+    Aturan ini diputuskan app, bukan n8n (sejak batch E). Kegagalan lain (PDF
+    rusak, timeout, permintaan terlalu besar/413, error lain) langsung
+    dinotifikasi.
   - Kegagalan kirim tidak menggagalkan pemrosesan CV: dicoba ulang 1 kali,
     hasilnya dicatat di jejak langkah. Maksimal 20 pesan per menit per robot.
 - Satu lowongan: Junior Architect (dari Vacancy Detail.pdf).
@@ -72,6 +75,23 @@ dan nama file), kandidat berstatus `antre`, dan jawabannya 202 + id kandidat.
   diproses, bukan oleh n8n.
 - Format berkas yang rusak (mis. PDF korup) baru ketahuan di worker: CV gagal dan HR
   dinotifikasi.
+
+Pengatur laju bersama (sejak batch E). Semua worker memakai satu pengatur laju dengan
+jendela 60 detik untuk token (`GROQ_TPM`, bawaan 8000) dan permintaan (`GROQ_RPM`,
+bawaan 30).
+- Sumber angka bawaan: tabel batas `openai/gpt-oss-20b` di
+  console.groq.com/docs/rate-limits (30 RPM, 8K TPM, 1K RPD, 200K TPD; dibaca
+  2026-12-11). Angka ini cocok dengan yang terukur di EVALUASI 5: panggilan 3–5 ribu
+  token kena 429 setelah sekitar dua panggilan per menit. Batas sebenarnya per
+  organisasi ada di pengaturan akun Groq; ubah `.env` bila berbeda.
+- Sebelum memanggil Groq, worker memesan perkiraan token (panjang prompt / 3,5 +
+  2.500 token jawaban); setelah jawaban datang, perkiraan diganti token sebenarnya.
+- Bila Groq tetap menjawab 429, semua worker berhenti memanggil sampai Retry-After
+  lewat, dan CV itu dikembalikan ke antrean (tidak ditunggu di dalam worker). Jeda
+  pengatur laju yang melewati batas waktu CV juga mengembalikan CV ke antrean.
+- Jeda pengatur laju dan 429 tercatat di kolom `jeda_429_detik` jejak langkah.
+- Batas: pengatur laju hanya berlaku di satu proses app. Worker di beberapa proses
+  atau mesin memerlukan pengatur laju di tempat bersama (pengembangan).
 
 Langkah 0, sekali per lowongan: kriteria lowongan disimpan sebagai data
 terstruktur (bagian 5). Di PoC ditulis tangan dan disetujui pengguna; LLM yang

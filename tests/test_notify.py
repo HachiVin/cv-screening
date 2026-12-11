@@ -27,7 +27,7 @@ from screening.notify import (
     success_notice,
 )
 from tests.memory_repo import MemoryRepo
-from tests.test_api import KEY, FakeEmbedder, ScriptedClient, make_pdf, submit
+from tests.test_api import KEY, FakeEmbedder, ScriptedClient, make_pdf, post, status, submit
 from tests.test_assess import CV
 
 SECRET = "SECtest-rahasia"
@@ -291,10 +291,11 @@ def test_pipeline_failure_is_notified(ingest_with, dingtalk) -> None:
 
 @pytest.fixture
 def quota_app(dingtalk):
-    """App dengan LLM yang selalu 429 (atau tidak, lewat flags) dan DingTalk palsu."""
+    """App dengan LLM yang selalu 429 (atau tidak, lewat flags), DingTalk palsu, dan batas
+    3 percobaan."""
     repo, flags = MemoryRepo(), {"quota": True}
     state = AppState(repo, KEY, lambda d: ScriptedClient(flags["quota"]), FakeEmbedder(), 60,
-                     notifier=notifier(dingtalk.url))  # fmt: skip
+                     notifier=notifier(dingtalk.url), max_attempts=3)  # fmt: skip
     with TestClient(create_app(state)) as client:
         yield client, repo, flags
 
@@ -304,28 +305,94 @@ def notify_steps(repo: MemoryRepo, kandidat_id: int = 1) -> list[tuple[str, str]
             if s.langkah == "notifikasi_gagal"]  # fmt: skip
 
 
+def run_queue(client) -> int:
+    done = client.app.state.workers.run_until_empty()
+    client.app.state.notifications.drain()
+    return done
+
+
+def test_429_requeues_with_retry_after_instead_of_failing(quota_app, dingtalk) -> None:
+    client, repo, flags = quota_app
+    assert post(client, make_pdf(CV)).status_code == 202
+    assert run_queue(client) == 1
+    body = status(client, 1)
+    assert body["status"] == "antre" and body["percobaan"] == 1
+    assert "percobaan 1/3" in body["catatan"] and "30 detik" in body["catatan"]
+    assert dingtalk.requests == []  # bukan gagal: tidak ada notifikasi
+    assert run_queue(client) == 0  # Retry-After (30 detik) belum lewat
+    repo.advance(30)
+    flags["quota"] = False
+    assert run_queue(client) == 1
+    assert status(client, 1)["status"] == "selesai"
+    assert [r["body"]["markdown"]["title"] for r in dingtalk.requests] == [
+        "CV Perlu ditinjau: Rina Kartika"
+    ]
+    assert [s.langkah for s in repo.steps[1]].count("antre_ulang") == 1
+
+
+def test_429_fails_permanently_after_max_attempts_and_notifies_once(quota_app, dingtalk) -> None:
+    client, repo, _ = quota_app
+    post(client, make_pdf(CV))
+    for _ in range(3):
+        run_queue(client)
+        repo.advance(30)
+    body = status(client, 1)
+    assert body["status"] == "gagal" and body["alasan"].startswith("kuota LLM habis (429)")
+    [request] = dingtalk.requests
+    assert "kuota LLM habis" in request["body"]["markdown"]["text"]
+    assert [st for st, _ in notify_steps(repo)] == ["dilewati", "dilewati", "ok"]
+    assert notify_steps(repo)[0][1].startswith("kuota LLM (429) pada percobaan 1/3")
+    assert 1 not in repo.queue
+
+
+def test_request_too_large_is_not_retried(dingtalk) -> None:
+    from screening.extract import RequestTooLargeError
+
+    class TooLarge:
+        def complete(self, messages):
+            raise RequestTooLargeError("413")
+
+    repo = MemoryRepo()
+    state = AppState(repo, KEY, lambda d: TooLarge(), FakeEmbedder(), 60,
+                     notifier=notifier(dingtalk.url))  # fmt: skip
+    with TestClient(create_app(state)) as client:
+        assert submit(client, make_pdf(CV))["alasan"].startswith("CV terlalu panjang")
+        client.app.state.notifications.drain()
+    assert len(dingtalk.requests) == 1
+
+
+def test_job_taken_too_often_fails(quota_app, dingtalk) -> None:
+    client, repo, flags = quota_app
+    flags["quota"] = False
+    post(client, make_pdf(CV))
+    for _ in range(3):  # app "mati" tiga kali saat memproses
+        repo.claim_job("worker-mati")
+        repo.advance(1)
+        repo.recover_stale(0)
+    body = submit(client, make_pdf(CV + "\nlain"))  # memicu worker
+    assert body["status"] == "selesai"
+    assert status(client, 1) == {"kandidat_id": 1, "status": "gagal",
+                                 "alasan": "melebihi batas percobaan pemrosesan"}  # fmt: skip
+
+
 def test_failure_notified_at_most_once_per_candidate(quota_app, dingtalk) -> None:
     client, repo, _ = quota_app
-    pdf = make_pdf(CV)
     for _ in range(3):  # gagal, dikirim ulang, gagal lagi
-        assert submit(client, pdf)["status"] == "gagal"
+        assert submit(client, b"%PDF-1.4 rusak")["status"] == "gagal"
     client.app.state.notifications.drain()
     assert len(dingtalk.requests) == 1
     assert [status for status, _ in notify_steps(repo)] == ["ok", "dilewati", "dilewati"]
     assert notify_steps(repo)[-1][1] == "sudah pernah dikirim"
 
 
-def test_broken_pdf_notified_once_processed(quota_app, dingtalk) -> None:
-    client, _, _ = quota_app
-    assert submit(client, b"%PDF-1.4 rusak")["status"] == "gagal"
-    client.app.state.notifications.drain()
-    assert len(dingtalk.requests) == 1
-
-
 def test_success_after_notified_failure_is_still_notified(quota_app, dingtalk) -> None:
     client, repo, flags = quota_app
     pdf = make_pdf(CV)
-    assert submit(client, pdf)["status"] == "gagal"
+    post(client, pdf)
+    for _ in range(3):
+        run_queue(client)
+        repo.advance(30)
+    assert status(client, 1)["status"] == "gagal"
     flags["quota"] = False
     assert submit(client, pdf)["status"] == "selesai"
     client.app.state.notifications.drain()

@@ -22,9 +22,9 @@ from typing import TYPE_CHECKING
 from app.inbox import InboxFileError, move_file
 from app.views import display_name
 from screening.db import Job
-from screening.extract import DeadlineExceededError, QuotaExceededError
+from screening.extract import DeadlineExceededError, QuotaExceededError, RequestTooLargeError
 from screening.interview import jobs_from_result, suggest_questions, top_questions
-from screening.notify import NotificationQueue, failure_notice, success_notice
+from screening.notify import FAILURE_STEP, NotificationQueue, failure_notice, success_notice
 from screening.pipeline import (
     InvalidPdfError,
     NeedsOcrError,
@@ -42,9 +42,17 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 IDLE_SECONDS = 2.0  # jeda memeriksa antrean bila kosong (dibangunkan lebih cepat oleh /ingest)
+DEFAULT_RETRY_AFTER = 30.0  # detik bila Groq tidak memberi Retry-After
+
+
+class AttemptsExhaustedError(RuntimeError):
+    """CV sudah terlalu sering diambil worker tanpa selesai."""
+
 
 FAILURE_REASONS: dict[str, str] = {
-    QuotaExceededError.__name__: "kuota LLM habis (429)",
+    QuotaExceededError.__name__: "kuota LLM habis (429) setelah beberapa percobaan",
+    RequestTooLargeError.__name__: "CV terlalu panjang untuk satu permintaan LLM (413)",
+    AttemptsExhaustedError.__name__: "melebihi batas percobaan pemrosesan",
     DeadlineExceededError.__name__: "melebihi batas waktu pemrosesan",
     NeedsOcrError.__name__: "PDF tanpa teks yang terbaca, juga lewat OCR",
     UnsupportedFormatError.__name__: "format berkas tidak didukung (hanya PDF atau DOCX)",
@@ -126,15 +134,41 @@ def process_job(state: AppState, notifications: NotificationQueue, job: Job) -> 
     try:
         if criteria is None:
             raise RuntimeError(f"lowongan '{job.lowongan_id}' tidak dikenal")
+        if job.percobaan > state.max_attempts:  # mis. app berulang kali mati saat memproses
+            raise AttemptsExhaustedError(f"sudah diambil {job.percobaan - 1} kali")
         ctx = PipelineContext(
             criteria, lambda: state.client_factory(deadline), state.embedder, state.cache_dir,
             _stem(job.nama_file), deadline=deadline, ocr=state.ocr,
         )  # fmt: skip
         result = run_pipeline(job.data, ctx, rec)
     except Exception as exc:
+        if _retryable(exc) and job.percobaan < state.max_attempts:
+            _requeue(state, notifications, job, rec.steps, exc)
+            return
         _fail(state, notifications, job, rec.steps, exc, criteria.lowongan if criteria else "")
         return
     _succeed(state, notifications, job, rec.steps, result, ctx)
+
+
+def _retryable(exc: Exception) -> bool:
+    """429 (kuota per menit) layak diulang; 413 (satu permintaan terlalu besar) tidak."""
+    return isinstance(exc, QuotaExceededError) and not isinstance(exc, RequestTooLargeError)
+
+
+def _requeue(
+    state: AppState, notifications: NotificationQueue, job: Job, steps: list[StepLog],
+    exc: QuotaExceededError,
+) -> None:  # fmt: skip
+    """429: CV kembali ke antrean dengan jeda Retry-After, BUKAN gagal. Notifikasi gagal
+    hanya dikirim bila gagal permanen (setelah `max_attempts` percobaan)."""
+    delay = max(exc.retry_after or DEFAULT_RETRY_AFTER, 1.0)
+    note = (f"kuota LLM (429) pada percobaan {job.percobaan}/{state.max_attempts}; "
+            f"dicoba lagi setelah {delay:.0f} detik")  # fmt: skip
+    state.repo.save_steps(job.kandidat_id, [*steps, StepLog("antre_ulang", "ok", 0.0,
+                                                            catatan=note)])  # fmt: skip
+    state.repo.requeue_job(job.kandidat_id, delay, note)
+    notifications.skip(job.kandidat_id, FAILURE_STEP, f"{note}; notifikasi hanya bila gagal "
+                                                       "permanen")  # fmt: skip
 
 
 def _succeed(
@@ -169,7 +203,8 @@ def _fail(
     notifications.submit(job.kandidat_id, notice)
 
 
-FAILURE_TUPLE = (QuotaExceededError, DeadlineExceededError, NeedsOcrError, InvalidPdfError)
+FAILURE_TUPLE = (QuotaExceededError, DeadlineExceededError, NeedsOcrError, InvalidPdfError,
+                 AttemptsExhaustedError)  # fmt: skip
 
 
 def _move_inbox_file(state: AppState, job: Job, target: str) -> list[StepLog]:
