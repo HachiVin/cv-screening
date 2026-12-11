@@ -407,7 +407,8 @@ def test_ingest_message_carries_top_interview_questions(ingest_with, dingtalk) -
     detail = repo.get_candidate(1)
     jobs = jobs_from_stored(detail["ekstraksi"], detail["penilaian"])
     names = {k.id: k.nama for k in detail["kriteria"].kompetensi}
-    expected = top_questions(suggest_questions(detail["skor"]["tanda"], jobs, names))
+    values = {c["id"]: c["nilai"] for c in detail["penilaian"]["kompetensi"]}
+    expected = top_questions(suggest_questions(detail["skor"]["tanda"], jobs, names, values))
     assert expected, detail["skor"]["tanda"]  # kandidat uji punya tanda khusus
     text = dingtalk.requests[0]["body"]["markdown"]["text"]
     assert "Pertanyaan wawancara yang disarankan" in text

@@ -30,6 +30,7 @@ COMPONENT_NAMES = {
 FLAG_KINDS: list[tuple[str, str, tuple[str, ...]]] = [
     ("design_build", "Design & build belum terbukti", ("design & build belum terbukti",)),
     ("ambang", "Gerbang di ambang batas", ("gerbang di ambang batas",)),
+    ("zona_skor", "Skor dekat ambang kategori", ("skor di dekat ambang", "hampir shortlist")),
     ("jabatan_saja", "Relevansi dari jabatan saja", ("relevansi dari jabatan saja",)),
     ("kutipan", "Kutipan tidak ditemukan", ("tidak ditemukan di cv",)),
     ("pendidikan", "Status pendidikan", ("status pendidikan",)),
@@ -165,7 +166,8 @@ def interview_questions(detail: dict) -> list[str]:
         return []
     jobs = jobs_from_stored(detail.get("ekstraksi"), detail.get("penilaian"))
     names = {k.id: k.nama for k in detail["kriteria"].kompetensi}
-    return [q.teks for q in suggest_questions(detail["skor"]["tanda"], jobs, names)]
+    values = {c["id"]: c["nilai"] for c in (detail.get("penilaian") or {}).get("kompetensi", [])}
+    return [q.teks for q in suggest_questions(detail["skor"]["tanda"], jobs, names, values)]
 
 
 def tool_rows(evidence: dict[str, str], criteria) -> list[dict]:

@@ -236,7 +236,8 @@ def _run_and_save(
     jobs = jobs_from_result(result.extraction.data.experiences,
                             [x.label for x in result.assessment.labels])  # fmt: skip
     names = {k.id: k.nama for k in ctx.criteria.kompetensi}
-    questions = top_questions(suggest_questions(score.flags, jobs, names))
+    values = {c.id: c.nilai for c in result.assessment.competencies}
+    questions = top_questions(suggest_questions(score.flags, jobs, names, values))
     queue.submit(kandidat_id, success_notice(
         kandidat_id, name, vacancy, score.total, score.category, score.flags, score.reasons,
         questions,

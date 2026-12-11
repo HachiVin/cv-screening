@@ -22,6 +22,7 @@ from screening.scoring import (
     normalize_tools,
     score_candidate,
     tools_score,
+    zone_flags,
 )
 
 CRITERIA = load_criteria("criteria/junior_architect.json")
@@ -126,19 +127,61 @@ def gates(*statuses: str) -> dict[str, Gate]:
     return {f"g{i}": Gate(s, "") for i, s in enumerate(statuses)}
 
 
+LOW = "skor di dekat ambang bawah"
+HIGH = "skor di dekat ambang Shortlist"
+NEAR = "hampir Shortlist"
+
+
 @pytest.mark.parametrize(
-    ("statuses", "total", "category"),
+    ("statuses", "total", "category", "flag"),
     [
-        ((PASS, PASS), 70.0, SHORTLIST),
-        ((PASS, PASS), 69.9, CAT_REVIEW),
-        ((PASS, PASS), 50.0, CAT_REVIEW),
-        ((PASS, PASS), 49.9, REJECT),
-        ((PASS, REVIEW), 95.0, CAT_REVIEW),
-        ((PASS, FAIL), 95.0, REJECT),
+        # zona ambang bawah (PRD 5.3): 47,5 sampai < 50 tanpa Gugur -> Perlu ditinjau
+        ((PASS, PASS), 47.4, REJECT, None),
+        ((PASS, PASS), 47.5, CAT_REVIEW, LOW),
+        ((PASS, PASS), 49.9, CAT_REVIEW, LOW),
+        ((PASS, REVIEW), 49.9, CAT_REVIEW, LOW),
+        ((PASS, PASS), 50.0, CAT_REVIEW, None),
+        # hampir Shortlist: 67,5 sampai < 70, tetap Perlu ditinjau
+        ((PASS, PASS), 67.4, CAT_REVIEW, None),
+        ((PASS, PASS), 67.5, CAT_REVIEW, NEAR),
+        ((PASS, PASS), 69.9, CAT_REVIEW, NEAR),
+        ((PASS, REVIEW), 68.0, CAT_REVIEW, None),  # gerbang belum Lolos: bukan hampir Shortlist
+        # zona ambang Shortlist: 70 sampai 72,5, tetap Shortlist
+        ((PASS, PASS), 70.0, SHORTLIST, HIGH),
+        ((PASS, PASS), 72.5, SHORTLIST, HIGH),
+        ((PASS, PASS), 72.6, SHORTLIST, None),
+        ((PASS, REVIEW), 71.0, CAT_REVIEW, None),
+        ((PASS, REVIEW), 95.0, CAT_REVIEW, None),
+        # gerbang Gugur: tetap Tidak lolos, di zona mana pun, tanpa tanda zona
+        ((PASS, FAIL), 47.5, REJECT, None),
+        ((FAIL, PASS), 49.9, REJECT, None),
+        ((PASS, FAIL), 68.0, REJECT, None),
+        ((PASS, FAIL), 71.0, REJECT, None),
+        ((PASS, FAIL), 95.0, REJECT, None),
     ],
 )
-def test_category_boundaries(statuses: tuple[str, ...], total: float, category: str) -> None:
-    assert categorize(gates(*statuses), total, CRITERIA) == category
+def test_category_and_threshold_zone(
+    statuses: tuple[str, ...], total: float, category: str, flag: str | None
+) -> None:
+    g = gates(*statuses)
+    assert categorize(g, total, CRITERIA) == category
+    flags = zone_flags(g, total, category, CRITERIA)
+    assert [f.split(" (")[0] for f in flags] == ([flag] if flag else [])
+
+
+def test_zone_flag_text_and_zone_off() -> None:
+    [flag] = zone_flags(gates(PASS, PASS), 49.9, CAT_REVIEW, CRITERIA)
+    assert flag == "skor di dekat ambang bawah (49,9; variasi terukur ±2,5)"
+    off = CRITERIA.model_copy(update={"zona_ambang": 0.0})
+    assert categorize(gates(PASS, PASS), 49.9, off) == REJECT
+    assert zone_flags(gates(PASS, PASS), 70.0, SHORTLIST, off) == []
+
+
+def test_zone_width_not_in_assessment_cache_key() -> None:
+    from screening.assess import input_hash
+
+    wider = CRITERIA.model_copy(update={"zona_ambang": 5.0})
+    assert input_hash({}, CRITERIA, "teks") == input_hash({}, wider, "teks")
 
 
 # ---------------------------------------------------------------- gabungan dan tanda

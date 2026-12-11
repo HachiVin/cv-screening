@@ -5,6 +5,8 @@ Semua data rekaan. Satu test per template.
 
 from __future__ import annotations
 
+import pytest
+
 from screening.experience import ExperienceMonths
 from screening.interview import JobRef, jobs_from_stored, suggest_questions, top_questions
 from screening.notify import render_markdown, success_notice
@@ -110,6 +112,26 @@ def test_template_availability_mentions_current_employer() -> None:
         "Site Architect di PT Bangun Rekaan yang harus dijalani?"
     ]
     assert "masa pemberitahuan yang harus" in ask(flag, JOBS[1:])[0]  # tidak sedang bekerja
+
+
+@pytest.mark.parametrize(
+    "flag",
+    [
+        "skor di dekat ambang bawah (49,9; variasi terukur ±2,5)",
+        "skor di dekat ambang Shortlist (71; variasi terukur ±2,5)",
+        "hampir Shortlist (68; variasi terukur ±2,5)",
+    ],
+)
+def test_template_threshold_zone_asks_for_weakest_competencies(flag: str) -> None:
+    names = {"gambar_teknis": "Gambar teknis", "supplier_material": "Kerja dengan supplier",
+             "building_code": "Building code"}  # fmt: skip
+    values = {"gambar_teknis": 2, "supplier_material": 1, "building_code": 0}
+    [q] = suggest_questions([flag], JOBS, names, values)
+    assert q.jenis == "zona_skor"
+    assert q.teks.startswith("Ceritakan contoh nyata building code dan kerja dengan supplier ")
+    assert "gambar teknis" not in q.teks  # sudah bernilai maksimal
+    [fallback] = suggest_questions([flag], JOBS, names, {"gambar_teknis": 2})
+    assert fallback.teks.startswith("Ceritakan satu proyek yang paling mewakili")
 
 
 # ---------------------------------------------------------------- urutan dan notifikasi

@@ -193,6 +193,9 @@ class Criteria(BaseModel):
     tools_faktor_bukti: dict[Literal["pengalaman", "skill"], float]
     jurusan: Majors
     kategori: dict[Literal["shortlist_min_skor", "tidak_lolos_di_bawah_skor"], float]
+    # Lebar zona dekat ambang kategori (PRD 5.3): variasi skor antar-run yang terukur.
+    # 0 = zona nonaktif. Hanya dipakai kode penilaian.
+    zona_ambang: float = Field(default=0.0, ge=0)
     tanda: dict[str, Any]
     # Hanya untuk tampilan (halaman kriteria); tidak dipakai di prompt maupun hitungan.
     bidang_terkait: str | None = None
@@ -208,7 +211,7 @@ class Criteria(BaseModel):
 DISPLAY_ONLY_FIELDS = {"bidang_terkait", "atribut_tidak_dinilai"}
 # Kolom kriteria yang hanya dipakai kode penilaian (tidak masuk prompt LLM). Tidak ikut
 # kunci cache penilaian, supaya mengubahnya tidak memicu panggilan LLM ulang.
-SCORING_ONLY_FIELDS = {"tools_faktor_bukti"}
+SCORING_ONLY_FIELDS = {"tools_faktor_bukti", "zona_ambang"}
 
 
 def load_criteria(path: str | Path) -> Criteria:

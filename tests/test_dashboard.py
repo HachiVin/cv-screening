@@ -161,6 +161,8 @@ def test_flag_kind_and_sorting() -> None:
     ambang = "gerbang di ambang batas: gerbang pengalaman menjadi Perlu ditinjau bila ..."
     assert views.flag_kind(ambang) == "ambang"
     assert views.flag_kind("kutipan label pekerjaan #1 tidak ditemukan di CV") == "kutipan"
+    assert views.flag_kind("skor di dekat ambang bawah (49,9; variasi terukur ±2,5)") == "zona_skor"
+    assert views.flag_kind("hampir Shortlist (68; variasi terukur ±2,5)") == "zona_skor"
     assert views.special_flags([ambang, "konfirmasi soft skill saat wawancara: x"]) == [ambang]
     rows = [
         {"id": i, "status": "selesai", "total": t, "kategori": "Shortlist", "tanda": [],

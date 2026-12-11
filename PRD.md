@@ -131,10 +131,21 @@ Bobot, ambang, dan daftar kompetensi disimpan per lowongan dan bisa diubah HR.
 ### 5.3 Kategori
 
 - Shortlist: semua gerbang Lolos dan skor ≥ 70.
-- Tidak lolos: ada gerbang Gugur, atau skor < 50.
+- Tidak lolos: ada gerbang Gugur, atau skor < 47,5 (lihat zona ambang).
 - Perlu ditinjau: selain itu.
 
 Ambang 70/50 adalah usulan awal; dievaluasi terhadap ranking referensi.
+
+Zona dekat ambang (sejak versi penilaian v2.1). Uji kestabilan menunjukkan variasi
+skor antar-run ±2,5 (satu tingkat kompetensi), jadi skor dalam jarak 2,5 dari
+ambang dianggap belum pasti. Lebar zona disimpan di kriteria (`zona_ambang`),
+hanya dipakai kode penilaian dan tidak ikut kunci cache LLM.
+- 47,5 sampai < 50 tanpa gerbang Gugur → Perlu ditinjau (bukan Tidak lolos), dengan
+  tanda "skor di dekat ambang bawah". Bila ada gerbang Gugur, tetap Tidak lolos.
+- 70 sampai 72,5 → tetap Shortlist, dengan tanda "skor di dekat ambang Shortlist".
+- 67,5 sampai < 70 dan semua gerbang Lolos → tetap Perlu ditinjau, dengan tanda
+  "hampir Shortlist". (Bila ada gerbang yang belum Lolos, skor 70 pun tidak
+  menjadi Shortlist, jadi tanda ini tidak diberikan.)
 
 ### 5.4 Tanda (tidak mengubah skor)
 
@@ -148,11 +159,16 @@ Ambang 70/50 adalah usulan awal; dievaluasi terhadap ranking referensi.
 - Pengalaman design & build belum terbukti di CV: gerbang pengalaman
   `Perlu ditinjau` (relevan < 24 bulan, relevan + sebagian >= 24 bulan).
   Teks tanda menyebut kedua angka. Skor dan kategori tidak berubah.
+- Skor dekat ambang kategori (sejak v2.1, lihat 5.3): "skor di dekat ambang bawah
+  (<skor>; variasi terukur ±2,5)", "skor di dekat ambang Shortlist (...)", atau
+  "hampir Shortlist (...)". Tanda ini tidak mengubah skor; kategori zona bawah
+  diatur di 5.3.
 
 Pertanyaan wawancara yang disarankan dibuat oleh kode dari TEMPLATE per jenis
 tanda, tanpa LLM, dan menyebut jabatan serta perusahaan terkait bila tanda itu
 menunjuk satu pekerjaan. Template tersedia untuk: design & build belum terbukti,
-gerbang di ambang batas, klaim tidak sesuai, tanggal proyek di luar periode,
+gerbang di ambang batas, skor dekat ambang kategori (meminta contoh konkret untuk
+maks. 2 kompetensi bernilai terendah), klaim tidak sesuai, tanggal proyek di luar periode,
 kutipan tidak ditemukan, status pendidikan, periode hanya tahun, dan
 ketersediaan bergabung. Pertanyaan tampil di halaman detail dan kolom CSV
 `pertanyaan_wawancara`. Notifikasi DingTalk memuat maksimal 3 pertanyaan:
@@ -214,7 +230,8 @@ Pertanyaan tidak mengubah skor atau kategori.
   bulan per label, dan versi prompt. Tanpa nama, kontak, jabatan, perusahaan,
   atau kutipan. v1 = aturan awal PRD ini. `hasil_v2_tools.json` = v2 hanya
   dengan perubahan tools (jawaban LLM v1 dari cache); `hasil_v2.json` = v2
-  dengan prompt penilaian assess-v4.
+  dengan prompt penilaian assess-v4; `hasil_v2_1.json` = v2.1 (zona dekat ambang,
+  5.3) dari cache assess-v4 yang sama.
 
 ## 9. Keterbatasan yang diketahui
 

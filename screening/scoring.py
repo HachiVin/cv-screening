@@ -19,7 +19,7 @@ from screening.tool_evidence import ABSENT, EVIDENCE_LABELS, SKILL, tool_evidenc
 
 PASS, REVIEW, FAIL = "Lolos", "Perlu ditinjau", "Gugur"
 # Versi aturan penilaian; disimpan di skor.versi_penilaian. Naikkan bila cara hitung berubah.
-SCORING_VERSION = "v2"  # v2: tools dinilai dari bukti pemakaian (PRD 5.2)
+SCORING_VERSION = "v2.1"  # v2: tools dari bukti pemakaian; v2.1: zona dekat ambang (PRD 5.3)
 SHORTLIST, CAT_REVIEW, REJECT = "Shortlist", "Perlu ditinjau", "Tidak lolos"
 UNFINISHED_STATUS = {"masih_kuliah": "masih kuliah", "perkiraan_lulus": "perkiraan lulus"}
 YEAR_RE = re.compile(r"(?<!\d)(19[5-9]\d|20\d\d)(?!\d)")
@@ -184,14 +184,65 @@ def weighted_total(components: dict[str, float], criteria: Criteria) -> float:
     return round(total, 1)
 
 
+# Zona dekat ambang (PRD 5.3): skor dalam jarak `zona_ambang` dari ambang kategori.
+LOW_ZONE, SHORTLIST_ZONE, NEAR_SHORTLIST_ZONE = "bawah", "shortlist", "hampir_shortlist"
+LOW_ZONE_FLAG = "skor di dekat ambang bawah"
+SHORTLIST_ZONE_FLAG = "skor di dekat ambang Shortlist"
+NEAR_SHORTLIST_FLAG = "hampir Shortlist"
+
+
+def threshold_zone(total: float, criteria: Criteria) -> str | None:
+    """Zona skor: bawah [ambang bawah - zona, ambang bawah), shortlist [70, 70 + zona],
+    hampir_shortlist [70 - zona, 70), atau None. Zona 0 = nonaktif."""
+    width = criteria.zona_ambang
+    if width <= 0:
+        return None
+    low = criteria.kategori["tidak_lolos_di_bawah_skor"]
+    high = criteria.kategori["shortlist_min_skor"]
+    if round(low - width, 1) <= total < low:
+        return LOW_ZONE
+    if high <= total <= round(high + width, 1):
+        return SHORTLIST_ZONE
+    if round(high - width, 1) <= total < high:
+        return NEAR_SHORTLIST_ZONE
+    return None
+
+
 def categorize(gates: dict[str, Gate], total: float, criteria: Criteria) -> str:
-    """Kategori (PRD 5.3)."""
+    """Kategori (PRD 5.3). Skor di zona ambang bawah tanpa gerbang Gugur -> Perlu
+    ditinjau, karena variasi antar-run bisa membawanya ke atas ambang."""
     statuses = [g.status for g in gates.values()]
-    if FAIL in statuses or total < criteria.kategori["tidak_lolos_di_bawah_skor"]:
+    if FAIL in statuses:
         return REJECT
+    if total < criteria.kategori["tidak_lolos_di_bawah_skor"]:
+        return CAT_REVIEW if threshold_zone(total, criteria) == LOW_ZONE else REJECT
     if all(s == PASS for s in statuses) and total >= criteria.kategori["shortlist_min_skor"]:
         return SHORTLIST
     return CAT_REVIEW
+
+
+def _decimal(value: float) -> str:
+    """49.9 -> '49,9' (desimal Indonesia)."""
+    return f"{value:g}".replace(".", ",")
+
+
+def zone_flags(
+    gates: dict[str, Gate], total: float, category: str, criteria: Criteria
+) -> list[str]:
+    """Tanda zona dekat ambang. Hanya tanda; kategori sudah ditentukan categorize().
+
+    "hampir Shortlist" hanya bila semua gerbang Lolos, karena tanpa itu skor 70 pun
+    tidak menjadi Shortlist."""
+    zone = threshold_zone(total, criteria)
+    note = f"({_decimal(total)}; variasi terukur ±{_decimal(criteria.zona_ambang)})"
+    all_pass = all(g.status == PASS for g in gates.values())
+    if zone == LOW_ZONE and category == CAT_REVIEW:
+        return [f"{LOW_ZONE_FLAG} {note}"]
+    if zone == SHORTLIST_ZONE and category == SHORTLIST:
+        return [f"{SHORTLIST_ZONE_FLAG} {note}"]
+    if zone == NEAR_SHORTLIST_ZONE and category == CAT_REVIEW and all_pass:
+        return [f"{NEAR_SHORTLIST_FLAG} {note}"]
+    return []
 
 
 # ---------------------------------------------------------------- tanda
@@ -283,6 +334,7 @@ def score_candidate(
     category = categorize(gates, total, criteria)
     reasons = build_reasons(gates, components, evidence, criteria)
     flags = build_flags(extraction, months, criteria, today) + months.notes
+    flags.extend(zone_flags(gates, total, category, criteria))
     flags.extend(design_build_flags(gates["pengalaman"], months))
     flags.extend(borderline_gate_flags(jobs, gates["pengalaman"], criteria, today))
     return ScoreResult(

@@ -76,6 +76,7 @@
     "shortlist_min_skor": 70,
     "tidak_lolos_di_bawah_skor": 50
   },
+  "zona_ambang": 2.5,
   "tanda": {
     "overqualified_bulan_relevan_lebih_dari": 60,
     "selisih_klaim_lebih_dari_bulan": 24,

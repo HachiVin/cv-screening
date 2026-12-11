@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 
 @dataclass(frozen=True)
@@ -48,6 +48,7 @@ class Context:
 
     jobs: list[JobRef]
     competency_names: dict[str, str]
+    competency_values: dict[str, int] = field(default_factory=dict)  # nilai akhir 0/1/2
 
 
 def jobs_from_result(experiences: list, labels: list[str]) -> list[JobRef]:
@@ -145,6 +146,22 @@ def ask_quote(flag: str, ctx: Context) -> list[str]:
     return [f"Di {where}, apa tugas utama Anda? Ceritakan satu proyek yang Anda tangani."]
 
 
+def ask_threshold_zone(flag: str, ctx: Context) -> list[str]:
+    """Skor dekat ambang: minta contoh konkret untuk kompetensi bernilai paling rendah
+    (maks. 2), karena satu tingkat kompetensi bisa mengubah kategori."""
+    weak = sorted((v, k) for k, v in ctx.competency_values.items() if v < 2)[:2]
+    names = [ctx.competency_names.get(k, k).lower() for _, k in weak]
+    if not names:
+        return [
+            "Ceritakan satu proyek yang paling mewakili pekerjaan Anda: di posisi dan "
+            "perusahaan mana, apa peran Anda, dan apa hasilnya?"
+        ]
+    return [
+        f"Ceritakan contoh nyata {' dan '.join(names)} yang pernah Anda kerjakan: di posisi "
+        "dan perusahaan mana, apa peran Anda, dan apa hasilnya?"
+    ]
+
+
 def ask_year_only(flag: str, ctx: Context) -> list[str]:
     job = _job(flag, ctx)
     where = f"{job.place} ({job.period})" if job else "salah satu pekerjaan"
@@ -164,6 +181,7 @@ def ask_availability(flag: str, ctx: Context) -> list[str]:
 TEMPLATES: list[tuple[str, tuple[str, ...], Callable[[str, Context], list[str]]]] = [
     ("design_build", ("design & build belum terbukti",), ask_design_build),
     ("ambang", ("gerbang di ambang batas",), ask_borderline),
+    ("zona_skor", ("skor di dekat ambang", "hampir shortlist"), ask_threshold_zone),
     ("klaim", ("klaim ",), ask_claim),
     ("tanggal_proyek", ("tanggal proyek di luar",), ask_project_date),
     ("kutipan", ("tidak ditemukan di cv",), ask_quote),
@@ -175,10 +193,12 @@ ROUTINE_KINDS = ("ketersediaan",)  # dimiliki semua kandidat; tidak ikut notifik
 
 
 def suggest_questions(
-    flags: list[str], jobs: list[JobRef], competency_names: dict[str, str] | None = None
-) -> list[Question]:
-    """Pertanyaan untuk semua tanda yang punya template, diurutkan menurut prioritas."""
-    ctx = Context(jobs, competency_names or {})
+    flags: list[str], jobs: list[JobRef], competency_names: dict[str, str] | None = None,
+    competency_values: dict[str, int] | None = None,
+) -> list[Question]:  # fmt: skip
+    """Pertanyaan untuk semua tanda yang punya template, diurutkan menurut prioritas.
+    `competency_values`: nilai akhir per kompetensi (untuk tanda zona skor)."""
+    ctx = Context(jobs, competency_names or {}, competency_values or {})
     out: list[Question] = []
     for kind, needles, template in TEMPLATES:
         for flag in flags:
