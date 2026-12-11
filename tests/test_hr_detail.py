@@ -1,0 +1,122 @@
+"""Ringkasan cepat, alasan kategori, dan penggabungan pertanyaan (template, tanpa LLM).
+Semua nama jabatan dan perusahaan di sini rekaan."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+from app import hr_detail
+from screening.schema import Criteria
+
+CRITERIA_FILE = Path(__file__).parents[1] / "criteria" / "junior_architect.json"
+CRITERIA = Criteria.model_validate(json.loads(CRITERIA_FILE.read_text("utf-8")))
+JOBS = [("interior designer", "Studio Rekaan Satu", "sebagian"),
+        ("ARCHITECTURAL DRAFTER", "Biro Rekaan Dua", "sebagian"),
+        ("site engineer", "Kontraktor Rekaan Tiga", "relevan"),
+        ("Drafter teknik", "Pabrik Rekaan Empat", "tidak")]  # fmt: skip
+ROUTINE = ["Ketersediaan bergabung segera (Available join ASAP): konfirmasi saat wawancara",
+           "konfirmasi soft skill saat wawancara: kreatif, teliti"]  # fmt: skip
+
+
+def make_detail(category: str, gates: dict, flags: list[str], total: float = 80.0) -> dict:
+    return {
+        "kriteria": CRITERIA,
+        "ekstraksi": {"data": {"experiences": [
+            {"jabatan": j, "perusahaan": p, "mulai": "2020-01", "selesai": "2021-01"}
+            for j, p, _ in JOBS]}},
+        "penilaian": {"label": [{"index": i, "label": lab} for i, (_, _, lab) in enumerate(JOBS)],
+                      "kompetensi": [{"id": "gambar_teknis", "nilai": 2},
+                                     {"id": "pemodelan_visualisasi", "nilai": 2},
+                                     {"id": "supplier_material", "nilai": 0}]},
+        "skor": {"total": total, "kategori": category, "gerbang": gates, "tanda": flags + ROUTINE,
+                 "bulan": {"relevan": 14, "sebagian": 93},
+                 "komponen": {"pengalaman": 100, "kompetensi": 60, "tools": 50, "pendidikan": 100},
+                 "bukti_tools": {"AutoCAD": "pengalaman", "SketchUp": "skill", "Revit": "tidak"}},
+    }  # fmt: skip
+
+
+MAJOR_OK = {"status": "Lolos", "alasan": "jurusan sesuai: Arsitektur, Teknik"}
+EXP_REVIEW = {"status": "Perlu ditinjau", "alasan": "relevan 14 bulan, relevan + sebagian 107"}
+REVIEW_FLAGS = [
+    "Pengalaman design & build belum terbukti di CV (relevan 14 bulan, relevan + sebagian 107)",
+    "pekerjaan #0 (interior designer): relevansi dari jabatan saja",
+    "pekerjaan #1 (ARCHITECTURAL DRAFTER): relevansi dari jabatan saja",
+]
+
+
+def review_extras() -> dict:
+    gates = {"jurusan": MAJOR_OK, "pengalaman": EXP_REVIEW}
+    return hr_detail.detail_extras(make_detail("Perlu ditinjau", gates, REVIEW_FLAGS))
+
+
+def test_same_issue_for_several_jobs_is_one_card_with_one_question() -> None:
+    cards = review_extras()["konfirmasi"]
+    assert [c["jenis"] for c in cards] == ["design_build", "jabatan_saja"]
+    title_only = cards[1]
+    assert title_only["pertanyaan"].count("?") == 1
+    assert ("Interior Designer (Studio Rekaan Satu) dan Architectural Drafter (Biro Rekaan Dua)"
+            in title_only["pertanyaan"])  # fmt: skip
+    design = cards[0]["pertanyaan"]  # semua pekerjaan "desain saja" dalam satu pertanyaan
+    assert "Interior Designer" in design and "Architectural Drafter" in design
+    assert design.count("?") == 1 and "Site Engineer" not in design
+
+
+def test_routine_confirmations_are_one_small_line() -> None:
+    extras = review_extras()
+    assert all("bergabung" not in c["teks"] for c in extras["konfirmasi"])
+    assert extras["rutin"] == ("Rutin untuk semua kandidat: tanyakan kapan bisa mulai bergabung "
+                               "dan soft skill (kreatif, teliti).")  # fmt: skip
+
+
+def test_category_reason_is_plain_sentence() -> None:
+    reason = review_extras()["alasan_hr"]
+    assert reason.startswith(
+        "Jurusan sesuai (Arsitektur, Teknik). Pengalaman desain & konstruksi yang tertulis 14 "
+        "bulan dari syarat 24 bulan, tetapi total pengalaman arsitektur 107 bulan, sehingga "
+        "perlu ditinjau HR.")  # fmt: skip
+    assert "Skor 80,0" in reason
+    for technical in ("gerbang", "relevan ", "sebagian", "PRD", "kehilangan"):
+        assert technical not in reason
+
+
+def test_quick_summary_from_template_max_three_lines() -> None:
+    summary = review_extras()["ringkasan"]
+    assert summary["kekuatan"] == [
+        "Kompetensi kuat: Gambar teknis dan Pemodelan/visualisasi.",
+        "Memakai AutoCAD di pekerjaan.", "Jurusan sesuai (Arsitektur, Teknik).",
+    ]  # fmt: skip
+    assert summary["konfirmasi"] == ["Pengalaman konstruksi belum tertulis",
+                                     "Relevansi hanya dari nama jabatan"]  # fmt: skip
+    assert summary["tindakan"][0] == "Tinjau pengalaman konstruksi sebelum memutuskan."
+    assert all(len(lines) <= 3 for lines in summary.values())
+
+
+def test_actions_per_category() -> None:
+    exp_fail = {"status": "Gugur", "alasan": "relevan 14 + sebagian 0 bulan, di bawah ambang"}
+    borderline = ("gerbang di ambang batas: gerbang pengalaman menjadi Perlu ditinjau bila "
+                  "pekerjaan #3 Drafter teknik dinilai sebagian (relevan + sebagian 30 bulan); "
+                  "periksa label pekerjaan ini")  # fmt: skip
+    rejected = hr_detail.detail_extras(
+        make_detail(
+            "Tidak lolos", {"jurusan": MAJOR_OK, "pengalaman": exp_fail}, [borderline], 40.1
+        )
+    )
+    assert rejected["ringkasan"]["tindakan"][0] == (
+        "Cek ulang label pekerjaan Drafter Teknik: bisa mengubah syarat pengalaman."
+    )
+    assert "Drafter Teknik (Pabrik Rekaan Empat)" in rejected["konfirmasi"][0]["pertanyaan"]
+    exp_ok = {"status": "Lolos", "alasan": "relevan 30 bulan >= 24"}
+    shortlist = hr_detail.detail_extras(
+        make_detail("Shortlist", {"jurusan": MAJOR_OK, "pengalaman": exp_ok}, [], 85.0)
+    )
+    assert shortlist["ringkasan"]["tindakan"] == ["Jadwalkan wawancara."]
+    assert shortlist["ringkasan"]["konfirmasi"] == [] and shortlist["konfirmasi"] == []
+
+
+def test_gate_rows_use_hr_terms() -> None:
+    rows = review_extras()["syarat"]
+    assert [(r["nama"], r["status"]) for r in rows] == [
+        ("Jurusan", "Terpenuhi"),
+        ("Pengalaman desain & konstruksi", "Perlu ditinjau"),
+    ]

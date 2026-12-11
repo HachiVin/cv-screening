@@ -222,6 +222,7 @@ def tool_rows(evidence: dict[str, str], criteria) -> list[dict]:
     return [
         {"nama": name, "bobot": rule.bobot,
          "bukti": EVIDENCE_LABELS[evidence.get(name, ABSENT)],
+         "jenis": evidence.get(name, ABSENT),
          "nilai": rule.bobot * factors.get(evidence.get(name, ABSENT), 0.0)}
         for name, rule in criteria.tools.items()
     ]  # fmt: skip

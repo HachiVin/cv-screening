@@ -10,7 +10,7 @@ import re
 import pytest
 from fastapi.testclient import TestClient
 
-from app import views
+from app import hr, views
 from app.main import AppState, create_app
 from screening.extract import LlmResponse, QuotaExceededError
 from tests.login_helper import SESSION_SECRET, login
@@ -95,10 +95,12 @@ def test_detail_shows_sections_contacts_and_rejected_quote(app_client) -> None:
     assert page.status_code == 200
     html = page.text
     assert "rina@gmail.com" in html  # kontak asli untuk HR
-    for section in ("Gerbang", "Rincian skor", "Pengalaman kerja", "Kompetensi", "Tanda",
-                    "Alasan kategori", "informasi saja", "Keputusan HR"):  # fmt: skip
+    for section in ("Syarat wajib", "Rincian skor", "Pengalaman kerja", "Kompetensi",
+                    "Perlu dikonfirmasi saat wawancara", "Alasan kategori", "Informasi saja",
+                    "Keputusan HR", "Ringkasan cepat"):  # fmt: skip
         assert section in html
-    assert "Ditolak pemeriksaan" in html and "Membuat render 3D hotel" in html
+    assert "Bukti tidak ditemukan di CV, nilai menjadi 0" in html
+    assert "Membuat render 3D hotel" in html
     assert "Site Architect" in html and "supervising construction" in html
     assert client.get("/kandidat/99").status_code == 404
 
@@ -305,8 +307,8 @@ def test_password_compared_in_constant_time() -> None:
 def test_detail_and_csv_show_interview_questions(app_client) -> None:
     client, _ = app_client
     html = client.get("/kandidat/1").text
-    assert "<h2>Pertanyaan wawancara</h2>" in html
-    assert "Kapan Anda bisa mulai bergabung" in html  # template ketersediaan (semua kandidat)
+    assert "<h2>Perlu dikonfirmasi saat wawancara</h2>" in html
+    assert "kapan bisa mulai bergabung" in html  # konfirmasi rutin: satu baris kecil
     rows = list(csv.DictReader(io.StringIO(client.get("/ekspor.csv").text.lstrip("﻿"))))
     assert "Kapan Anda bisa mulai bergabung" in rows[0]["pertanyaan_wawancara"]
 
@@ -314,11 +316,13 @@ def test_detail_and_csv_show_interview_questions(app_client) -> None:
 def test_detail_shows_tool_evidence_per_tool(app_client) -> None:
     client, repo = app_client
     html = client.get("/kandidat/1").text
-    assert "versi penilaian v2" in html and "<h2" in html
+    assert "versi penilaian v2" in html.split('id="detail-teknis"')[1]
     evidence = repo.rows[1]["skor"]["bukti_tools"]
     assert set(evidence) == {"AutoCAD", "SketchUp", "Revit"}
-    for label in {views.EVIDENCE_LABELS[v] for v in evidence.values()}:
-        assert label in html
+    tools_card = html.split("<h2>Tools</h2>")[1].split("</section>")[0]
+    for kind in set(evidence.values()):
+        assert f'<span class="tag">{hr.TOOL_STATUS[kind]}</span>' in tools_card
+    assert "Bobot" not in tools_card  # tanpa angka
     assert views.tool_rows({}, repo.get_candidate(1)["kriteria"]) == []  # skor v1
 
 
@@ -362,16 +366,18 @@ def test_detail_layout_order_and_danger_zone(app_client) -> None:
     assert 'href="#keputusan">Beri keputusan<' in html
     main = html.split('class="col-main"')[1].split('class="col-side"')[0]
     side = html.split('class="col-side"')[1].split('id="keputusan"')[0]
-    order = ["Alasan kategori", "Tanda", "Pertanyaan wawancara", "Pengalaman kerja",
+    order = ["Alasan kategori", "Perlu dikonfirmasi saat wawancara", "Pengalaman kerja",
              "Kompetensi", "Tools", "Pendidikan"]  # fmt: skip
     positions = [main.index(f"<h2>{h}</h2>") for h in order]
     assert positions == sorted(positions)
-    side_order = ["Gerbang", "Rincian skor", "Data pribadi", "Riwayat keputusan HR"]
+    side_order = ["Syarat wajib", "Rincian skor", "Data pribadi", "Riwayat keputusan HR"]
     side_positions = [side.index(f"<h2>{h}</h2>") for h in side_order]
     assert side_positions == sorted(side_positions)
     danger = html.split('<details class="danger-zone" id="hapus"')[1]
     assert danger.startswith(" >") and 'name="konfirmasi_id"' in danger  # tertutup
-    assert html.index('id="keputusan"') < html.index('class="danger-zone"')
+    assert html.index('id="ringkasan-cepat"') < html.index('class="layout-detail"')
+    assert html.index('id="keputusan"') < html.index('<details class="tech" id="detail-teknis">')
+    assert html.index('id="detail-teknis"') < html.index('class="danger-zone"')
     assert "style=" not in html and "<script>" not in html
     for field in ("keputusan-pilih", "kategori_baru", "oleh", "alasan", "konfirmasi_id",
                   "hapus-oleh", "hapus-alasan"):  # fmt: skip

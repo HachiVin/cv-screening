@@ -1,0 +1,330 @@
+"""Halaman detail dalam bahasa HR: ringkasan cepat, alasan kategori, dan hal yang perlu
+dikonfirmasi saat wawancara. Semua dari TEMPLATE oleh kode (tanpa LLM); skor, kategori,
+dan tanda tidak berubah, hanya ditulis ulang untuk HR.
+"""
+
+from __future__ import annotations
+
+import re
+
+from app.hr import (
+    GATE_NAMES,
+    GATE_STATUS,
+    TITLES,
+    concern_kind,
+    fmt_num,
+    fmt_score,
+    grouped_flags,
+    join_id,
+    title_case,
+)
+from screening.interview import (
+    Context,
+    JobRef,
+    ask_claim,
+    ask_education,
+    ask_project_date,
+    ask_threshold_zone,
+    jobs_from_stored,
+)
+from screening.scoring import CAT_REVIEW, FAIL, PASS, REJECT, REVIEW, SHORTLIST, is_routine_flag
+from screening.tool_evidence import EXPERIENCE
+
+# ---------------------------------------------------------------- perlu dikonfirmasi
+
+
+class Facts:
+    """Data kandidat yang dipakai template HR."""
+
+    def __init__(self, detail: dict, criteria) -> None:
+        skor = detail["skor"]
+        self.skor, self.criteria = skor, criteria
+        self.jobs: list[JobRef] = jobs_from_stored(detail["ekstraksi"], detail["penilaian"])
+        names = {k.id: k.nama for k in criteria.kompetensi}
+        values = {c["id"]: c["nilai"] for c in detail["penilaian"]["kompetensi"]}
+        self.ctx = Context(self.jobs, names, values)
+        self.rel = skor["bulan"]["relevan"]
+        self.design = skor["bulan"]["relevan"] + skor["bulan"]["sebagian"]
+        self.required = criteria.gerbang["pengalaman"]["lolos_min_bulan_relevan"]
+
+    def job(self, flag: str) -> JobRef | None:
+        match = re.search(r"#(\d+)", flag)
+        index = int(match.group(1)) if match else -1
+        return self.jobs[index] if 0 <= index < len(self.jobs) else None
+
+    def jobs_of(self, flags: list[str]) -> list[JobRef]:
+        found = [self.job(f) for f in flags]
+        return list(dict.fromkeys(j for j in found if j))
+
+    @staticmethod
+    def titles(jobs: list[JobRef]) -> str:
+        return join_id([title_case(j.jabatan) for j in jobs]) or "pekerjaan ini"
+
+    @staticmethod
+    def places(jobs: list[JobRef]) -> str:
+        """'Interior Designer (Perusahaan A) dan Drafter (Perusahaan B)'."""
+        parts = [title_case(j.jabatan) + (f" ({j.perusahaan})" if j.perusahaan else "")
+                 for j in jobs]  # fmt: skip
+        return join_id(parts) or "pekerjaan ini"
+
+
+def _card(kind: str, text: str, question: str = "") -> dict:
+    return {"jenis": kind, "judul": TITLES[kind], "teks": text, "pertanyaan": question}
+
+
+def _job_cards(kind: str, flags: list[str], f: Facts) -> dict | None:
+    """Hal yang menunjuk pekerjaan: semua pekerjaan digabung dalam SATU pertanyaan."""
+    jobs = f.jobs_of(flags)
+    titles, places = f.titles(jobs), f.places(jobs)
+    if kind == "ambang":
+        return _card(kind, f"Bila pekerjaan {titles} dinilai desain saja, syarat pengalaman "
+                     "menjadi Perlu ditinjau.", f"Di posisi {places}, apa saja pekerjaan desain "
+                     "atau pembangunan yang Anda tangani? Sebutkan satu proyek dan "
+                     "peran Anda.")  # fmt: skip
+    if kind in ("jabatan_saja", "kutipan_pekerjaan"):
+        text = (f"Tugas di {titles} tidak dijelaskan, jadi relevansinya dinilai dari nama "
+                "jabatan." if kind == "jabatan_saja" else
+                f"Bukti yang dikutip untuk {titles} tidak ada di teks CV.")  # fmt: skip
+        return _card(kind, text, f"Di posisi {places}, apa tugas utama Anda? Ceritakan satu "
+                     "proyek yang Anda tangani.")  # fmt: skip
+    if kind == "tanggal_proyek":
+        question = (ask_project_date(flags[0], f.ctx)[0] if len(jobs) == 1 else
+                    f"Di posisi {places}, CV menyebut proyek di luar periode kerja. Proyek itu "
+                    "dikerjakan kapan, di perusahaan mana, dan apa peran Anda?")  # fmt: skip
+        return _card(kind, f"Proyek yang disebut di {titles} bertahun di luar periode "
+                     "kerjanya.", question)  # fmt: skip
+    if kind == "periode_tahun":
+        return _card(kind, f"Untuk {titles}, CV hanya mencantumkan tahun, sehingga lama kerjanya "
+                     "tidak pasti.", f"Untuk posisi {places}, bulan berapa Anda mulai dan "
+                     "selesai?")  # fmt: skip
+    return None
+
+
+def _design_build_card(f: Facts) -> dict:
+    jobs = [j for j in f.jobs if j.label == "sebagian"]
+    where = f"Di posisi {f.places(jobs)}, apakah" if jobs else "Apakah"
+    return _card("design_build", f"Pengalaman desain & konstruksi yang tertulis {f.rel} bulan "
+                 f"dari syarat {fmt_num(f.required)} bulan; sisanya pekerjaan desain saja.",
+                 f"{where} Anda terlibat sampai tahap konstruksi atau pengawasan? Ceritakan "
+                 "satu proyeknya.")  # fmt: skip
+
+
+def _competency_quote_card(flags: list[str], f: Facts) -> dict:
+    ids = [m.group(1) for x in flags if (m := re.search(r"kompetensi '([^']+)'", x))]
+    names = join_id([f.ctx.competency_names.get(i, i) for i in dict.fromkeys(ids)])
+    return _card("kutipan_kompetensi", f"Bukti untuk {names} tidak ada di teks CV, sehingga "
+                 "nilainya 0.", f"Ceritakan contoh nyata {names.lower()} yang pernah Anda "
+                 "kerjakan: di posisi dan perusahaan mana, dan apa hasilnya?")  # fmt: skip
+
+
+def _other_card(kind: str, flags: list[str], f: Facts) -> dict:
+    first = flags[0]
+    numbers = re.findall(r"(\d+(?:[.,]\d+)?)", first)
+    if kind == "klaim":
+        claim = re.search(r"klaim ([\d.,]+) tahun.*\((\d+) bulan", first)
+        text = (f"CV menyebut {claim.group(1)} tahun pengalaman, sedangkan riwayat kerja yang "
+                f"tertulis {claim.group(2)} bulan." if claim else first)  # fmt: skip
+        return _card(kind, text, ask_claim(first, f.ctx)[0])
+    if kind == "zona_skor":
+        return _card(kind, f"Skor {fmt_score(f.skor['total'])} dekat batas kategori, sehingga "
+                     "satu nilai kompetensi bisa mengubah hasil.",
+                     ask_threshold_zone(first, f.ctx)[0])  # fmt: skip
+    if kind == "pendidikan":
+        match = re.search(r"status pendidikan: (.+?) \((.*)\)$", first)
+        major = match.group(2) if match and match.group(2) != "None" else ""
+        status = match.group(1) if match else "belum selesai"
+        return _card(kind, f"Pendidikan {major or 'terakhir'} tertulis {status}.",
+                     ask_education(first, f.ctx)[0])  # fmt: skip
+    if kind == "overqualified":
+        months = numbers[0] if numbers else "?"
+        return _card(kind, f"Pengalaman desain & konstruksi {months} bulan, jauh di atas "
+                     "kebutuhan posisi junior.", "Apa yang membuat Anda tertarik pada posisi "
+                     "ini, dan apa yang Anda harapkan dari peran junior?")  # fmt: skip
+    if kind == "nama":
+        return _card(kind, "Sistem tidak menemukan nama kandidat; cek nama di berkas CV asli.")
+    if kind == "ocr":
+        return _card(kind, "Sebagian CV dibaca dari gambar, jadi isinya bisa kurang akurat; "
+                     "cek berkas CV asli.")  # fmt: skip
+    return _card("lainnya", first)
+
+
+def confirm_cards(flags: list[str], f: Facts) -> list[dict]:
+    """Satu kartu per hal (judul, penjelasan satu kalimat, pertanyaan), urut terpenting."""
+    cards = []
+    for kind, group in grouped_flags(flags).items():
+        if kind == "design_build":
+            cards.append(_design_build_card(f))
+        elif kind == "kutipan_kompetensi":
+            cards.append(_competency_quote_card(group, f))
+        else:
+            cards.append(_job_cards(kind, group, f) or _other_card(kind, group, f))
+    return cards
+
+
+def routine_line(flags: list[str]) -> str:
+    """Konfirmasi rutin (dimiliki semua kandidat) dalam satu baris."""
+    routine = [f for f in flags if is_routine_flag(f)]
+    if not routine:
+        return ""
+    skills = next((f.split(":", 1)[1].strip() for f in routine
+                   if "soft skill" in f.lower() and ":" in f), "")  # fmt: skip
+    extra = f" dan soft skill ({skills})" if skills else ""
+    return f"Rutin untuk semua kandidat: tanyakan kapan bisa mulai bergabung{extra}."
+
+
+# ---------------------------------------------------------------- alasan kategori
+
+
+def _major(gate: dict) -> str:
+    match = re.search(r": (.+)$", gate.get("alasan") or "")
+    return match.group(1) if match else ""
+
+
+def major_sentence(gate: dict, f: Facts) -> str:
+    major, reason = _major(gate), gate.get("alasan") or ""
+    if gate["status"] == PASS:
+        kind = "bidang terkait" if "bidang terkait" in reason else "sesuai"
+        return f"Jurusan {kind} ({major})." if major else f"Jurusan {kind}."
+    if gate["status"] == REVIEW and "tidak tertulis" in reason:
+        return "Jurusan tidak tertulis di CV, sehingga perlu ditinjau HR."
+    if gate["status"] == REVIEW:
+        minimum = fmt_num(f.criteria.gerbang["kompensasi_jurusan"]["min_bulan_relevan"])
+        return (f"Jurusan tidak terkait, tetapi pengalaman desain & konstruksi {f.rel} bulan "
+                f"memenuhi syarat pengganti {minimum} bulan, sehingga perlu ditinjau "
+                "HR.")  # fmt: skip
+    return f"Jurusan tidak terkait ({major})." if major else "Jurusan tidak terkait."
+
+
+def experience_sentence(gate: dict, f: Facts) -> str:
+    required = fmt_num(f.required)
+    if gate["status"] == PASS:
+        return f"Pengalaman desain & konstruksi {f.rel} bulan, memenuhi syarat {required} bulan."
+    if gate["status"] == REVIEW:
+        return (f"Pengalaman desain & konstruksi yang tertulis {f.rel} bulan dari syarat "
+                f"{required} bulan, tetapi total pengalaman arsitektur {f.design} bulan, "
+                "sehingga perlu ditinjau HR.")  # fmt: skip
+    return (f"Pengalaman desain & konstruksi {f.rel} bulan dan total pengalaman arsitektur "
+            f"{f.design} bulan, di bawah syarat {required} bulan.")  # fmt: skip
+
+
+COMPONENT_HR = {"pengalaman": "pengalaman", "kompetensi": "kompetensi", "tools": "tools",
+                "pendidikan": "pendidikan"}  # fmt: skip
+
+
+def score_sentence(f: Facts) -> str:
+    """Kesimpulan skor terhadap batas kategori, lalu bagian yang paling menurunkan skor."""
+    skor, cat = f.skor, f.criteria.kategori
+    total, kind = fmt_score(skor["total"]), skor["kategori"]
+    low, high = cat["tidak_lolos_di_bawah_skor"], cat["shortlist_min_skor"]
+    if kind == SHORTLIST:
+        text = (
+            f"Semua syarat wajib terpenuhi dan skor {total} mencapai batas Shortlist "
+            f"{fmt_num(high)}."
+        )
+    elif kind == REJECT and any(g["status"] == FAIL for g in skor["gerbang"].values()):
+        text = f"Ada syarat wajib yang tidak terpenuhi, sehingga tidak lolos (skor {total})."
+    elif kind == REJECT:
+        text = f"Skor {total} di bawah batas {fmt_num(low - f.criteria.zona_ambang)}."
+    elif skor["total"] < low:
+        text = (
+            f"Skor {total} sedikit di bawah {fmt_num(low)}, masih dalam rentang skor "
+            "mendekati batas."
+        )
+    else:
+        text = (
+            f"Skor {total}, di antara batas Tidak lolos ({fmt_num(low)}) dan Shortlist "
+            f"({fmt_num(high)})."
+        )
+    losses = {k: (100 - v) * f.criteria.bobot[k] / 100 for k, v in skor["komponen"].items()}
+    weakest = max(losses, key=lambda k: losses[k])
+    if losses[weakest] > 0:
+        text += (f" Bagian yang paling menurunkan skor: {COMPONENT_HR.get(weakest, weakest)} "
+                 f"({fmt_num(round(skor['komponen'][weakest]))} dari 100).")  # fmt: skip
+    return text
+
+
+def category_reason(f: Facts) -> str:
+    """ "Alasan kategori" sebagai kalimat biasa."""
+    gates = f.skor["gerbang"]
+    parts = [major_sentence(gates["jurusan"], f)] if "jurusan" in gates else []
+    if "pengalaman" in gates:
+        parts.append(experience_sentence(gates["pengalaman"], f))
+    return " ".join(parts + [score_sentence(f)])
+
+
+def gate_rows(f: Facts) -> list[dict]:
+    """Kartu "Syarat wajib": nama HR, status HR, satu kalimat."""
+    sentence = {"jurusan": major_sentence, "pengalaman": experience_sentence}
+    return [{"nama": GATE_NAMES.get(name, name.capitalize()),
+             "status": GATE_STATUS.get(g["status"], g["status"]),
+             "teks": sentence[name](g, f) if name in sentence else g.get("alasan", "")}
+            for name, g in f.skor["gerbang"].items()]  # fmt: skip
+
+
+# ---------------------------------------------------------------- ringkasan cepat
+
+
+def strengths(f: Facts) -> list[str]:
+    """Maks. 3 baris: pengalaman terpenuhi, kompetensi bernilai 2, tools di pekerjaan,
+    jurusan sesuai."""
+    lines, gates = [], f.skor["gerbang"]
+    if gates.get("pengalaman", {}).get("status") == PASS:
+        lines.append(f"Pengalaman desain & konstruksi {f.rel} bulan.")
+    strong = [
+        f.ctx.competency_names.get(k, k) for k, v in f.ctx.competency_values.items() if v == 2
+    ]
+    if strong:
+        lines.append(f"Kompetensi kuat: {join_id(strong)}.")
+    used = [t for t, kind in (f.skor.get("bukti_tools") or {}).items() if kind == EXPERIENCE]
+    if used:
+        lines.append(f"Memakai {join_id(used)} di pekerjaan.")
+    if gates.get("jurusan", {}).get("status") == PASS:
+        lines.append(major_sentence(gates["jurusan"], f))
+    return lines[:3]
+
+
+def actions(f: Facts, cards: list[dict]) -> list[str]:
+    """Maks. 3 baris saran tindakan sesuai kategori dan hal terpenting."""
+    kind, kinds = f.skor["kategori"], [c["jenis"] for c in cards]
+    borderline = next((c for c in cards if c["jenis"] == "ambang"), None)
+    label_check = ""
+    if borderline:
+        flags = [x for x in f.skor["tanda"] if concern_kind(x) == "ambang"]
+        label_check = f"Cek ulang label pekerjaan {f.titles(f.jobs_of(flags))}."
+    if kind == SHORTLIST:
+        lines = ["Jadwalkan wawancara."]
+        if cards:
+            lines.append(f"Saat wawancara, konfirmasi: {cards[0]['judul'].lower()}.")
+    elif kind == CAT_REVIEW:
+        first = {"design_build": "Tinjau pengalaman konstruksi sebelum memutuskan.",
+                 "zona_skor": "Baca bukti kompetensi sebelum memutuskan; skor mendekati batas.",
+                 "pendidikan": "Pastikan status pendidikan sebelum memutuskan.",
+                 "ambang": label_check}.get(kinds[0] if kinds else "", "")  # fmt: skip
+        if f.skor["gerbang"].get("jurusan", {}).get("status") == REVIEW:
+            first = first or "Cek jurusan di berkas CV asli."
+        lines = [first or "Tinjau hal yang perlu dikonfirmasi, lalu putuskan.",
+                 "Bila masih ragu, jadwalkan wawancara untuk konfirmasi."]  # fmt: skip
+    else:
+        lines = [f"{label_check[:-1]}: bisa mengubah syarat pengalaman."] if label_check else []
+        lines.append("Bila hasil sudah sesuai, setujui kategori sistem.")
+    return lines[:3]
+
+
+def quick_summary(f: Facts, cards: list[dict]) -> dict:
+    return {"kekuatan": strengths(f), "konfirmasi": [c["judul"] for c in cards][:3],
+            "tindakan": actions(f, cards)}  # fmt: skip
+
+
+def detail_extras(detail: dict) -> dict:
+    """Konteks tambahan halaman detail (semua dict/list/str supaya bisa disamarkan demo)."""
+    if detail["skor"] is None:
+        return {}
+    f = Facts(detail, detail["kriteria"])
+    cards = confirm_cards(f.skor["tanda"], f)
+    return {
+        "ringkasan": quick_summary(f, cards),
+        "alasan_hr": category_reason(f),
+        "konfirmasi": cards,
+        "rutin": routine_line(f.skor["tanda"]),
+        "syarat": gate_rows(f),
+    }

@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, Response
 from fastapi.templating import Jinja2Templates
 
-from app import demo, hr, views
+from app import demo, hr, hr_detail, views
 from app.audit import audit_view
 from app.auth import require_csrf, require_same_origin
 from screening.db import RUNNING
@@ -117,7 +117,8 @@ def _render_detail(request: Request, kandidat_id: int, errors: list[str] | None 
     detail_data = _repo(request).get_candidate(kandidat_id)
     if detail_data is None:
         raise HTTPException(404, "kandidat tidak ditemukan")
-    context = {**views.detail_view(detail_data), "errors": errors or [], "form": form or {},
+    context = {**views.detail_view(detail_data), **hr_detail.detail_extras(detail_data),
+               "errors": errors or [], "form": form or {},
                "hapus_errors": hapus_errors or [], "hapus_form": hapus_form or {}}  # fmt: skip
     if _demo(request):
         context = demo.anonymize_detail(context, detail_data)

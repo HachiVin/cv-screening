@@ -294,3 +294,34 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 [hidden] { display: none !important; }
 .col-main, .col-side { min-width: 0; }
 .card * + h3 { margin-top: var(--s4); }
+
+/* ---------------------------------------------------------------- bahasa HR */
+
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s4); }
+@media (max-width: 899px) { .grid-3 { grid-template-columns: minmax(0, 1fr); } }
+.quick h3 { margin-top: 0; }
+.quick ul { margin: 0; padding-left: var(--s4); }
+.quick li + li { margin-top: var(--s1); }
+.reason { margin: 0; }
+.confirm-list { display: grid; gap: var(--s3); }
+.confirm-item { border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s3) var(--s4); background: var(--bg); }
+.confirm-item h3 { margin: 0 0 var(--s1); }
+.confirm-item p { margin: 0; }
+.confirm-item .question { margin-top: var(--s2); }
+.confirm-item .question::before { content: "Pertanyaan: "; font-weight: 600; color: var(--navy); }
+.more > summary { cursor: pointer; color: var(--accent); font-size: 0.929rem; margin-top: var(--s1); }
+.more[open] > summary { margin-bottom: var(--s1); }
+.tech { border: 1px solid var(--line); border-radius: var(--radius); background: var(--white); margin-bottom: var(--s4); }
+.tech > summary { cursor: pointer; padding: var(--s3) var(--s4); font-weight: 600; color: var(--navy); }
+.tech[open] > summary { border-bottom: 1px solid var(--line); }
+.tech .tech-body { padding: var(--s4); }
+.tech .tech-body > * + * { margin-top: var(--s4); }
+.summary-value.is-shortlist { color: var(--ok); }
+.summary-value.is-review { color: var(--warn); }
+.summary-value.is-reject { color: var(--bad); }
+.tabs { display: flex; gap: var(--s1); border-bottom: 1px solid var(--line); padding: 0 var(--s4); }
+.tabs a { padding: var(--s3) var(--s3); color: var(--muted); text-decoration: none; border-bottom: 2px solid transparent; margin-bottom: -1px; font-weight: 600; }
+.tabs a:hover { color: var(--ink); }
+.tabs a[aria-current="page"] { color: var(--navy); border-bottom-color: var(--accent); }
+.page-center { min-height: calc(100vh - 56px); display: flex; align-items: center; justify-content: center; padding: var(--s5); }
+.page-center > .card { width: 100%; max-width: 400px; margin: 0; }
