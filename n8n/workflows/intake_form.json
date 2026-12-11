@@ -82,7 +82,7 @@
       "parameters": {
         "mode": "runOnceForAllItems",
         "language": "javaScript",
-        "jsCode": "// Ambil isian dan file dari Form Trigger. Dijalankan ulang saat percobaan ulang 429,\n// karena keluaran HTTP Request tidak membawa file lagi.\nconst form = $('Form Lamaran').first();\n// Nama lowongan di form -> id lowongan di database (criteria/*.json).\nconst VACANCIES = { 'Junior Architect': 'junior_architect' };\n// 1 kiriman + maks. 2 kali coba ulang karena 429. App hanya mengirim notifikasi\n// \"gagal\" untuk 429 bila percobaan === maks_percobaan.\nconst MAKS_PERCOBAAN = 3;\nconst binaries = form.binary || {};\nconst key = Object.keys(binaries)[0];\nconst file = key ? binaries[key] : null;\nconst consent = form.json.persetujuan;\nconst consentOk = Array.isArray(consent) ? consent.length > 0 : Boolean(consent);\nconst name = (file && file.fileName ? file.fileName : '').toLowerCase();\n// PDF atau DOCX. .doc lama dan format lain ditolak; app juga memeriksa isi berkasnya.\nconst ALLOWED_MIME = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];\nconst mime = (file && file.mimeType ? file.mimeType : '').toLowerCase();\nconst isAllowed = Boolean(file) && (ALLOWED_MIME.includes(mime) || name.endsWith('.pdf') || name.endsWith('.docx'));\nconst lowonganId = VACANCIES[form.json.lowongan] || null;\nconst item = {\n  json: {\n    lowongan_id: lowonganId,\n    sumber: 'form',\n    percobaan: $runIndex + 1, // node ini dijalankan ulang di setiap percobaan\n    maks_percobaan: MAKS_PERCOBAAN,\n    valid: Boolean(isAllowed && consentOk && lowonganId),\n  },\n};\nif (file) item.binary = { cv: file };\nreturn [item];\n"
+        "jsCode": "// Ambil isian dan file dari Form Trigger. Dikirim sekali; kuota LLM (429) dan\n// pengulangan ditangani antrean di app (app/worker.py), bukan n8n.\nconst form = $('Form Lamaran').first();\n// Nama lowongan di form -> id lowongan di database (criteria/*.json).\nconst VACANCIES = { 'Junior Architect': 'junior_architect' };\nconst binaries = form.binary || {};\nconst key = Object.keys(binaries)[0];\nconst file = key ? binaries[key] : null;\nconst consent = form.json.persetujuan;\nconst consentOk = Array.isArray(consent) ? consent.length > 0 : Boolean(consent);\nconst name = (file && file.fileName ? file.fileName : '').toLowerCase();\n// PDF atau DOCX. .doc lama dan format lain ditolak; app juga memeriksa isi berkasnya.\nconst ALLOWED_MIME = ['application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'];\nconst mime = (file && file.mimeType ? file.mimeType : '').toLowerCase();\nconst isAllowed = Boolean(file) && (ALLOWED_MIME.includes(mime) || name.endsWith('.pdf') || name.endsWith('.docx'));\nconst lowonganId = VACANCIES[form.json.lowongan] || null;\nconst item = {\n  json: {\n    lowongan_id: lowonganId,\n    sumber: 'form',\n    valid: Boolean(isAllowed && consentOk && lowonganId),\n  },\n};\nif (file) item.binary = { cv: file };\nreturn [item];\n"
       }
     },
     {
@@ -134,16 +134,6 @@
               "value": "form"
             },
             {
-              "parameterType": "formData",
-              "name": "percobaan",
-              "value": "={{ $json.percobaan }}"
-            },
-            {
-              "parameterType": "formData",
-              "name": "maks_percobaan",
-              "value": "={{ $json.maks_percobaan }}"
-            },
-            {
               "parameterType": "formBinaryData",
               "name": "file",
               "inputDataFieldName": "cv"
@@ -151,7 +141,7 @@
           ]
         },
         "options": {
-          "timeout": 300000,
+          "timeout": 60000,
           "response": {
             "response": {
               "fullResponse": true,
@@ -172,24 +162,8 @@
       ],
       "parameters": {
         "mode": "expression",
-        "numberOutputs": 5,
-        "output": "={{ $json.statusCode === 422 ? 4 : $json.statusCode === 200 ? 0 : $json.statusCode === 409 ? 1 : ($json.statusCode === 429 && $('Siapkan kiriman').item.json.percobaan < $('Siapkan kiriman').item.json.maks_percobaan) ? 2 : 3 }}"
-      }
-    },
-    {
-      "id": "6f1c2a10-0001-4c4e-9a01-000000000006",
-      "name": "Tunggu Retry-After",
-      "type": "n8n-nodes-base.wait",
-      "typeVersion": 1.1,
-      "position": [
-        1200,
-        100
-      ],
-      "webhookId": "6f1c2a10-0001-4c4e-9a01-0000000000bb",
-      "parameters": {
-        "resume": "timeInterval",
-        "amount": "={{ Math.min(Math.max(Number(($json.headers || {})['retry-after']) || 20, 1), 60) }}",
-        "unit": "seconds"
+        "numberOutputs": 4,
+        "output": "={{ $json.statusCode === 202 ? 0 : $json.statusCode === 409 ? 1 : $json.statusCode === 422 ? 3 : 2 }}"
       }
     },
     {
@@ -348,13 +322,6 @@
         ],
         [
           {
-            "node": "Tunggu Retry-After",
-            "type": "main",
-            "index": 0
-          }
-        ],
-        [
-          {
             "node": "Gagal",
             "type": "main",
             "index": 0
@@ -363,17 +330,6 @@
         [
           {
             "node": "Berkas tidak terbaca",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Tunggu Retry-After": {
-      "main": [
-        [
-          {
-            "node": "Siapkan kiriman",
             "type": "main",
             "index": 0
           }

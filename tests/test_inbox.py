@@ -117,7 +117,8 @@ def test_endpoints_require_api_key(client, inbox: Path) -> None:
 
 def test_vacancy_list(client) -> None:
     response = client.get("/inbox/lowongan", headers={"X-API-Key": KEY})
-    assert response.status_code == 200 and response.json() == {"lowongan": [JA]}
+    assert response.status_code == 200
+    assert response.json() == {"lowongan": [JA], "dalam_antrean": {}}
 
 
 @pytest.mark.parametrize(

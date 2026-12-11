@@ -204,8 +204,10 @@ Aturan notifikasi (PRD 2):
     atau pesan umum bila gagal. Skor dan kategori tidak pernah ditampilkan.
 - **Folder:** taruh CV (`.pdf` atau `.docx`) di `data/inbox/<id_lowongan>/`, misalnya
   `data/inbox/junior_architect/`.
-  - n8n memeriksa folder tiap menit dan memproses berkas satu per satu.
-  - Berkas yang berhasil dipindah ke `diproses/`, yang gagal ke `gagal/`.
+  - n8n memeriksa folder tiap menit dan mengirim setiap berkas sekali ke antrean.
+  - Setelah CV selesai diproses, worker memindah berkas yang berhasil ke
+    `diproses/` dan yang gagal ke `gagal/`. Selama masih di antrean, berkas tetap
+    di inbox dan tidak dikirim ulang.
   - Berkas di root `data/inbox/` atau di subfolder yang bukan id lowongan
     tidak diproses.
 - **Dashboard:** http://127.0.0.1:8200 (login dengan `DASHBOARD_USER` /

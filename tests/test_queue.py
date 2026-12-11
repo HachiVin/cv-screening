@@ -68,6 +68,17 @@ def test_worker_moves_folder_files_after_processing(folder_app) -> None:
     assert [(s.status, s.catatan) for s in moves[bad]] == [("ok", "ke gagal/")]
 
 
+def test_vacancy_list_reports_queued_folder_files_until_processed(folder_app) -> None:
+    client, repo, folder = folder_app
+    send_folder(client, folder, "CV antre.pdf", make_pdf(CV))
+    post(client, make_pdf(CV + "\nform"))  # sumber form: tidak dilaporkan
+    listed = client.get("/inbox/lowongan", headers={"X-API-Key": KEY}).json()
+    assert listed["dalam_antrean"] == {"junior_architect": ["CV antre.pdf"]}
+    client.app.state.workers.run_until_empty()
+    listed = client.get("/inbox/lowongan", headers={"X-API-Key": KEY}).json()
+    assert listed["dalam_antrean"] == {}
+
+
 def test_missing_inbox_file_is_recorded_not_fatal(folder_app) -> None:
     client, repo, folder = folder_app
     cid = send_folder(client, folder, "CV hilang.pdf", make_pdf(CV))

@@ -51,6 +51,7 @@ class Repository(Protocol):
     def requeue_job(self, kandidat_id: int, delay_seconds: float, note: str) -> None: ...
     def recover_stale(self, older_than_seconds: float) -> int: ...
     def job_status(self, kandidat_id: int) -> dict | None: ...
+    def queued_folder_files(self) -> dict[str, list[str]]: ...
     def save_success(self, kandidat_id: int, nama_file: str, result: PipelineResult) -> None: ...
     def save_failure(self, kandidat_id: int, error: str, steps: list[StepLog]) -> None: ...
     def save_steps(self, kandidat_id: int, steps: list[StepLog]) -> None: ...
@@ -251,6 +252,20 @@ class PostgresRepository:
                 f"(SELECT 1 FROM {QUEUE_TABLE} a WHERE a.kandidat_id = k.id)"
             )
         return len(ids)
+
+    def queued_folder_files(self) -> dict[str, list[str]]:
+        """{lowongan: [nama berkas]} CV dari folder yang masih di antrean (antre atau sedang
+        diproses). n8n melewati berkas ini supaya setiap berkas hanya dikirim sekali."""
+        with self._connect() as conn:
+            rows = conn.execute(
+                f"SELECT k.lowongan_id, a.nama_file FROM {QUEUE_TABLE} a "
+                "JOIN kandidat k ON k.id = a.kandidat_id WHERE k.sumber = 'folder' "
+                "ORDER BY k.lowongan_id, a.nama_file"
+            ).fetchall()
+        out: dict[str, list[str]] = {}
+        for row in rows:
+            out.setdefault(row["lowongan_id"], []).append(row["nama_file"])
+        return out
 
     def job_status(self, kandidat_id: int) -> dict | None:
         """Status satu kandidat untuk GET /kandidat/{id}/status (tanpa data pribadi)."""

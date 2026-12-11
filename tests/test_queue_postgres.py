@@ -95,3 +95,13 @@ def test_failure_removes_file_and_resubmit_queues_again(repo) -> None:
         1,
         b"%PDF baru",
     )
+
+
+def test_queued_folder_files_only_folder_and_in_queue(repo) -> None:
+    folder = repo.enqueue("junior_architect", "folder", "h1", b"%PDF", "a.pdf")
+    repo.enqueue("junior_architect", "form", "h2", b"%PDF", "b.pdf")
+    assert repo.queued_folder_files() == {"junior_architect": ["a.pdf"]}
+    repo.claim_job("w1")  # sedang diproses: masih dilaporkan
+    assert repo.queued_folder_files() == {"junior_architect": ["a.pdf"]}
+    repo.save_failure(folder, "InvalidPdfError: x", [])
+    assert repo.queued_folder_files() == {}

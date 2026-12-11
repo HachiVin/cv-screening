@@ -21,6 +21,10 @@ data/inbox/
 ```
 
 - Nama subfolder dikirim ke `/ingest` sebagai `lowongan_id`.
+- Berkas yang sudah masuk antrean app (202) tetap di inbox sampai selesai diproses,
+  lalu **dipindah oleh worker app** ke `diproses/` atau `gagal/`. Selama itu n8n
+  tidak mengirimnya lagi: `GET /inbox/lowongan` mengembalikan `dalam_antrean`, dan
+  berkas itu dicatat di node "Dilewati (lihat alasan)".
 - CV yang ada langsung di root `data/inbox/`, atau di subfolder yang bukan id
   lowongan di database, **tidak diproses**. Berkasnya dibiarkan, dan alasannya
   tercatat di log eksekusi n8n (node "Dilewati (lihat alasan)").
@@ -69,6 +73,9 @@ Import di UI), credential harus **dipilih ulang** di setiap node HTTP Request
 (`Kirim ke /ingest`, `Daftar lowongan`, `Pindah ke diproses`, `Pindah ke gagal`)
 sebelum Publish.
 
+Setelah mengubah file workflow (mis. batch E: antrean), import ulang dengan
+`python n8n/import_workflows.py`.
+
 ## Catatan versi n8n 2.x
 
 - Execute Command dan Local File Trigger dimatikan secara default
@@ -88,12 +95,22 @@ sebelum Publish.
 
 ## Perilaku
 
-- Form: pesan ke kandidat hanya "CV sudah diterima.", "CV ini sudah pernah
-  dikirim.", pesan berkas tidak terbaca (422: format bukan PDF/DOCX atau berkas
-  rusak), atau pesan umum bila gagal. Skor dan kategori tidak pernah
-  ditampilkan.
-- Folder: berkas diproses satu per satu. 200, atau 409 yang statusnya
-  `selesai`, dipindah ke `diproses/`. Error lain dipindah ke `gagal/`. 409 yang
-  statusnya `diproses` (sedang dikerjakan run lain) dibiarkan di inbox.
-- 429: tunggu sesuai `Retry-After` (maks. 60 detik), coba lagi maksimal 2 kali.
-- Timeout HTTP ke `/ingest` 300 detik, lebih lama dari `PIPELINE_TIMEOUT` (240).
+Sejak batch E, `/ingest` hanya memeriksa dan memasukkan CV ke antrean app (202);
+pemrosesan dilakukan worker app. n8n mengirim setiap berkas **sekali**.
+
+- Form: pesan ke kandidat hanya "CV sudah diterima." (202), "CV ini sudah pernah
+  dikirim." (409), pesan berkas tidak terbaca (422: format bukan PDF/DOCX), atau
+  pesan umum bila gagal. Skor dan kategori tidak pernah ditampilkan. PDF yang
+  rusak baru ketahuan di worker: kandidat sudah melihat "CV sudah diterima", HR
+  mendapat notifikasi gagal.
+- Folder: berkas dikirim satu per satu.
+  - 202: selesai di n8n; worker memindah berkas setelah CV selesai diproses.
+  - 409 berstatus `selesai` (berkas lain dengan isi sama yang sudah diproses):
+    dipindah n8n ke `diproses/`.
+  - 409 berstatus `antre`/`sedang diproses`, atau 5xx/timeout: dibiarkan di inbox,
+    dicoba lagi menit berikutnya.
+  - 4xx lain (mis. 422 format tidak didukung): dipindah n8n ke `gagal/`.
+- 429 (kuota LLM) tidak lagi sampai ke n8n: CV kembali ke antrean app sesuai
+  `Retry-After`, dan notifikasi "gagal" baru dikirim bila gagal permanen
+  (`MAKS_PERCOBAAN`). Logika coba ulang 429 di n8n sudah dihapus.
+- Timeout HTTP ke `/ingest` 60 detik (hanya pemeriksaan dan antrean).

@@ -12,6 +12,8 @@ Batasan ketat:
 - hanya `.pdf` atau `.docx`;
 - hanya berkas yang ada langsung di dalam inbox/<id_lowongan>/;
 - tujuan hanya `diproses` atau `gagal`;
+- sejak batch E, berkas yang masuk antrean (202) dipindah oleh worker (app/worker.py);
+  endpoint ini dipakai n8n hanya untuk berkas yang ditolak langsung (409 selesai, 4xx);
 - dilindungi header X-API-Key (dipasang di app/main.py).
 """
 
@@ -100,8 +102,11 @@ def _inbox(request: Request) -> Path:
 
 @router.get("/inbox/lowongan")
 def vacancies(request: Request) -> dict:
-    """Id lowongan yang sah sebagai nama subfolder inbox."""
-    return {"lowongan": [v["id"] for v in request.app.state.deps.repo.list_vacancies()]}
+    """Id lowongan yang sah sebagai nama subfolder inbox, dan berkas folder yang masih di
+    antrean (n8n melewatinya; berkas dipindah worker setelah selesai diproses)."""
+    repo = request.app.state.deps.repo
+    return {"lowongan": [v["id"] for v in repo.list_vacancies()],
+            "dalam_antrean": repo.queued_folder_files()}  # fmt: skip
 
 
 @router.post("/inbox/pindah")

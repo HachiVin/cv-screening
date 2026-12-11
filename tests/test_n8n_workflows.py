@@ -33,13 +33,13 @@ def test_no_secret_and_no_credential_id(path: Path) -> None:
 
 
 @pytest.mark.parametrize("path", FILES, ids=lambda p: p.name)
-def test_ingest_calls_use_internal_service_and_long_timeout(path: Path) -> None:
+def test_ingest_calls_use_internal_service(path: Path) -> None:
     for node in nodes(json.loads(path.read_text(encoding="utf-8")), "httpRequest"):
         params = node["parameters"]
         assert params["url"].startswith("http://app:8000/")
         assert "localhost" not in params["url"] and "127.0.0.1" not in params["url"]
-        if params["url"].endswith("/ingest"):
-            assert params["options"]["timeout"] > 240_000  # > PIPELINE_TIMEOUT
+        if params["url"].endswith("/ingest"):  # hanya cek + antre (202), tidak menunggu LLM
+            assert params["options"]["timeout"] == 60_000
 
 
 def test_form_path_messages_and_no_score() -> None:
@@ -117,22 +117,82 @@ def test_folder_sorts_files_by_vacancy_subfolder() -> None:
     assert "junior_architect" not in prep and "src.json.lowongan_id" in prep
 
 
-@pytest.mark.parametrize(("name", "prep"), [("intake_form.json", "Siapkan kiriman"),
-                                            ("intake_folder.json", "Siapkan berkas")])  # fmt: skip
-def test_workflows_send_attempt_number_for_429_notification(name: str, prep: str) -> None:
-    """App hanya menotifikasi 429 di percobaan terakhir; n8n wajib mengirim nomornya."""
+@pytest.mark.parametrize("name", ["intake_form.json", "intake_folder.json"])
+def test_workflows_send_once_without_429_retry(name: str) -> None:
+    """Sejak batch E, 429 dan pengulangan diputuskan app (antrean), bukan n8n."""
     workflow = load(name)
+    assert not nodes(workflow, ".wait")
     by_name = {n["name"]: n for n in workflow["nodes"]}
-    fields = {
-        p["name"]: p.get("value")
-        for p in by_name["Kirim ke /ingest"]["parameters"]["bodyParameters"]["parameters"]
-    }
-    assert fields["percobaan"] == "={{ $json.percobaan }}"
-    assert fields["maks_percobaan"] == "={{ $json.maks_percobaan }}"
-    code = by_name[prep]["parameters"]["jsCode"]
-    assert "const MAKS_PERCOBAAN = 3;" in code and "maks_percobaan: MAKS_PERCOBAAN" in code
-    retry = by_name["Hasil"]["parameters"]["output"]
-    assert f"$('{prep}').item.json.percobaan < $('{prep}').item.json.maks_percobaan" in retry
+    body = by_name["Kirim ke /ingest"]["parameters"]["bodyParameters"]["parameters"]
+    fields = {p["name"] for p in body}
+    assert fields == {"lowongan_id", "sumber", "file"}
+    text = json.dumps(workflow).lower()
+    assert "percobaan" not in text and "retry-after" not in text
+    assert "statusCode === 202" in by_name["Hasil"]["parameters"]["output"]
+
+
+def _ternary(expr: str) -> str:
+    """Ubah rantai `a ? b : c` (JS) menjadi ekspresi Python, dengan memperhatikan kurung."""
+    depth, question = 0, None
+    for i, ch in enumerate(expr):
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+        if depth == 0 and ch == "?":
+            question = i
+            break
+    if question is None:
+        return expr
+    depth, nested = 0, 0
+    for j in range(question + 1, len(expr)):
+        ch = expr[j]
+        depth += {"(": 1, ")": -1}.get(ch, 0)
+        if depth == 0 and ch == "?":
+            nested += 1
+        elif depth == 0 and ch == ":":
+            if nested == 0:
+                cond, then, rest = expr[:question], expr[question + 1 : j], expr[j + 1 :]
+                return f"(({_ternary(then)}) if ({cond}) else ({_ternary(rest)}))"
+            nested -= 1
+    raise ValueError(expr)
+
+
+def route(workflow: dict, status: int, detail_status: str | None = None) -> str:
+    """Tiru ekspresi switch "Hasil" untuk satu jawaban /ingest; kembalikan node tujuan."""
+    expr = {n["name"]: n for n in workflow["nodes"]}["Hasil"]["parameters"]["output"]
+    expr = expr.removeprefix("={{").removesuffix("}}").strip()
+    expr = expr.replace("(($json.body || {}).detail || {}).status", "detail")
+    expr = expr.replace("===", "==").replace("&&", " and ").replace("$json.statusCode", "code")
+    output = eval(_ternary(expr), {}, {"code": status, "detail": detail_status})  # noqa: S307
+    return workflow["connections"]["Hasil"]["main"][output][0]["node"]
+
+
+@pytest.mark.parametrize(
+    ("status", "detail", "target"),
+    [
+        (202, None, "Diterima (dipindah worker)"),
+        (409, "selesai", "Pindah ke diproses"),
+        (409, "antre", "Lewati (coba menit berikutnya)"),
+        (409, "sedang diproses", "Lewati (coba menit berikutnya)"),
+        (422, None, "Pindah ke gagal"),
+        (500, None, "Lewati (coba menit berikutnya)"),
+    ],
+)
+def test_folder_routes_by_ingest_answer(status: int, detail, target: str) -> None:
+    assert route(load("intake_folder.json"), status, detail) == target
+
+
+@pytest.mark.parametrize(
+    ("status", "target"),
+    [(202, "Diterima"), (409, "Duplikat"), (422, "Berkas tidak terbaca"), (500, "Gagal"),
+     (429, "Gagal")],
+)  # fmt: skip
+def test_form_routes_by_ingest_answer(status: int, target: str) -> None:
+    assert route(load("intake_form.json"), status) == target
+
+
+def test_folder_skips_files_already_in_app_queue() -> None:
+    by_name = {n["name"]: n for n in load("intake_folder.json")["nodes"]}
+    code = by_name["Pilah berkas"]["parameters"]["jsCode"]
+    assert "json.dalam_antrean" in code and "(queued[rel] || []).includes(file.fileName)" in code
 
 
 def test_form_accepts_docx_and_explains_unreadable_files() -> None:
@@ -140,7 +200,7 @@ def test_form_accepts_docx_and_explains_unreadable_files() -> None:
     code = by_name["Siapkan kiriman"]["parameters"]["jsCode"]
     assert "name.endsWith('.docx')" in code and "wordprocessingml.document" in code
     assert "name.endsWith('.doc')" not in code
-    assert "statusCode === 422 ? 4" in by_name["Hasil"]["parameters"]["output"]
+    assert "statusCode === 422 ? 3" in by_name["Hasil"]["parameters"]["output"]
     message = by_name["Berkas tidak terbaca"]["parameters"]["completionMessage"]
     assert "PDF atau DOCX" in message and "skor" not in message.lower()
 

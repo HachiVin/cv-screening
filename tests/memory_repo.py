@@ -120,6 +120,14 @@ class MemoryRepo:
                 cand.update(status="gagal", error="terputus saat restart; kirim ulang berkasnya")
         return len(ids)
 
+    def queued_folder_files(self) -> dict[str, list[str]]:
+        out: dict[str, list[str]] = {}
+        for cid, q in sorted(self.queue.items()):
+            cand = self.candidates[cid]
+            if cand["sumber"] == "folder":
+                out.setdefault(cand["lowongan_id"], []).append(q["nama_file"])
+        return {k: sorted(v) for k, v in out.items()}
+
     def job_status(self, kandidat_id: int) -> dict | None:
         cand = self.candidates.get(kandidat_id)
         if cand is None:
