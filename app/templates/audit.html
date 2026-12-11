@@ -1,14 +1,18 @@
 {% extends "base.html" %}
 {% block title %}Audit{% endblock %}
 {% block content %}
-<h1>Audit</h1>
-<p class="sub">Sebaran hasil sistem per kelompok, kesepakatan dengan HR, dan sebaran tanda. Dihitung dari {{ n }} kandidat yang selesai diproses (kandidat gagal tidak dihitung).</p>
-{% if peringatan_total %}<p class="error">Total {{ n }} kandidat: {{ peringatan_total }} (minimal {{ min_sampel }} per kelompok).</p>{% endif %}
+<div class="page-header">
+  <div>
+    <h1>Audit</h1>
+    <p class="muted">Sebaran hasil sistem per kelompok, kesepakatan dengan HR, dan sebaran tanda. Dihitung dari {{ n }} kandidat yang selesai diproses (kandidat gagal tidak dihitung).</p>
+  </div>
+</div>
+{% if peringatan_total %}<p class="alert alert-info" role="status">Total {{ n }} kandidat: {{ peringatan_total }} (minimal {{ min_sampel }} per kelompok).</p>{% endif %}
 
 <section class="card">
   <h2>Atribut yang sengaja tidak diaudit</h2>
-  <p class="small">Halaman ini tidak memuat usia, jenis kelamin, agama, status pernikahan, foto, maupun nama kampus.</p>
-  <ul class="small">
+  <p>Halaman ini tidak memuat usia, jenis kelamin, agama, status pernikahan, foto, maupun nama kampus.</p>
+  <ul class="list">
     <li>Sistem tidak mengumpulkan atribut itu dan tidak memakainya untuk menilai (PRD 7). Data yang tidak dibutuhkan tidak disimpan.</li>
     <li>Menebaknya dari nama, foto, atau tahun lulus berarti membuat data sensitif baru tentang kandidat tanpa persetujuan. Tebakan itu juga bisa salah, sehingga auditnya menyesatkan.</li>
     <li>Kelompok di sini hanya atribut proses yang dicatat sistem sendiri: bahasa CV (dideteksi kode dari teks yang sudah disamarkan), sumber, dan format berkas. Ketiganya bisa memengaruhi hasil baca dan penilaian, tetapi tidak menyangkut diri kandidat.</li>
@@ -17,23 +21,25 @@
 </section>
 
 {% for label, groups in kelompok %}
-<section class="card">
+<section class="card card-flush">
   <h2>Per {{ label | lower }}</h2>
-  <table>
-    <thead><tr><th>{{ label }}</th><th class="num">Kandidat</th>{% for c in categories %}<th class="num">{{ c }}</th>{% endfor %}<th class="num">Rata-rata skor</th><th></th></tr></thead>
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th scope="col">{{ label }}</th><th class="num" scope="col">Kandidat</th>{% for c in categories %}<th class="num" scope="col">{{ c }}</th>{% endfor %}<th class="num" scope="col">Rata-rata skor</th><th scope="col">Catatan</th></tr></thead>
     <tbody>
     {% for g in groups %}
       <tr>
         <td>{{ g.grup }}</td><td class="num">{{ g.n }}</td>
         {% for c in categories %}<td class="num">{{ '%.1f' | format(g.persen[c]) }}%</td>{% endfor %}
         <td class="num">{{ '%.1f' | format(g.rata_skor) }}</td>
-        <td>{% if g.peringatan %}<span class="badge b-Perlu-ditinjau">{{ g.peringatan }}</span>{% endif %}</td>
+        <td>{% if g.peringatan %}<span class="tag">{{ g.peringatan }}</span>{% else %}-{% endif %}</td>
       </tr>
     {% else %}
       <tr><td colspan="{{ categories | length + 4 }}" class="muted">Belum ada kandidat.</td></tr>
     {% endfor %}
     </tbody>
   </table>
+  </div>
 </section>
 {% endfor %}
 
@@ -41,27 +47,29 @@
 <section class="card">
   <h2>Kesepakatan sistem vs HR</h2>
   <p class="small muted">Dari kandidat yang sudah diputuskan HR (keputusan terakhir). Setuju = kategori akhir HR sama dengan kategori sistem; diubah = berbeda. Belum diputuskan: {{ s.belum_diputuskan }}.</p>
-  {% if s.peringatan %}<p><span class="badge b-Perlu-ditinjau">{{ s.n }} keputusan: {{ s.peringatan }}</span></p>{% endif %}
+  {% if s.peringatan %}<p><span class="tag">{{ s.n }} keputusan: {{ s.peringatan }}</span></p>{% endif %}
   {% if s.n %}
   <p>Setuju <strong>{{ s.setuju }}</strong> ({{ '%.1f' | format(s.persen_setuju) }}%), diubah <strong>{{ s.diubah }}</strong> ({{ '%.1f' | format(s.persen_diubah) }}%), dari {{ s.n }} keputusan.</p>
-  <table>
-    <thead><tr><th>Sistem ↓ / HR →</th>{% for c in categories %}<th class="num">{{ c }}</th>{% endfor %}</tr></thead>
+  <div class="table-wrap">
+  <table class="table">
+    <thead><tr><th scope="col">Sistem ↓ / HR →</th>{% for c in categories %}<th class="num" scope="col">{{ c }}</th>{% endfor %}</tr></thead>
     <tbody>
     {% for sys in categories %}
-      <tr><td>{{ sys }}</td>{% for hr in categories %}<td class="num">{% if sys == hr %}<strong>{{ s.matriks[sys][hr] }}</strong>{% else %}{{ s.matriks[sys][hr] }}{% endif %}</td>{% endfor %}</tr>
+      <tr><th scope="row">{{ sys }}</th>{% for hr in categories %}<td class="num{{ ' total' if sys == hr }}">{{ s.matriks[sys][hr] }}</td>{% endfor %}</tr>
     {% endfor %}
     </tbody>
   </table>
+  </div>
   {% else %}
   <p class="muted">Belum ada keputusan HR.</p>
   {% endif %}
 </section>
 
-<section class="card">
+<section class="card card-flush">
   <h2>Sebaran tanda</h2>
-  <p class="small muted">Jumlah kandidat per jenis tanda; satu kandidat bisa punya beberapa jenis.</p>
-  <table>
-    <thead><tr><th>Jenis tanda</th><th class="num">Kandidat</th><th class="num">% dari {{ n }}</th></tr></thead>
+  <p class="card-note small muted">Jumlah kandidat per jenis tanda; satu kandidat bisa punya beberapa jenis.</p>
+  <table class="table">
+    <thead><tr><th scope="col">Jenis tanda</th><th class="num" scope="col">Kandidat</th><th class="num" scope="col">% dari {{ n }}</th></tr></thead>
     <tbody>
     {% for t in tanda %}
       <tr><td>{{ t.jenis }}</td><td class="num">{{ t.kandidat }}</td><td class="num">{{ '%.1f' | format(t.persen) }}%</td></tr>

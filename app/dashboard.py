@@ -127,9 +127,8 @@ def criteria(request: Request):
 @router.get("/audit", response_class=HTMLResponse)
 def audit(request: Request):
     """Audit: sebaran per bahasa/sumber/format, kesepakatan sistem vs HR, sebaran tanda."""
-    return templates.TemplateResponse(
-        request, "audit.html", audit_view(_repo(request).list_candidates())
-    )
+    view = audit_view(_repo(request).list_candidates())
+    return templates.TemplateResponse(request, "audit.html", {**view, "demo": _demo(request)})
 
 
 @router.get("/ekspor.csv")

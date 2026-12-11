@@ -413,3 +413,16 @@ def test_criteria_page_header_cards_and_reasons(app_client) -> None:
         assert f"<td>{attribute}</td><td>{reason}</td>" in html
     assert all(reason != views.DEFAULT_REASON for _, reason in vacancy["atribut"])
     assert "style=" not in html
+
+
+@pytest.mark.parametrize("path", ["/", "/kandidat/1", "/kandidat/2", "/kriteria", "/audit"])
+def test_pages_use_shared_stylesheet_without_inline_style(app_client, path: str) -> None:
+    client, _ = app_client
+    html = client.get(path).text
+    assert '<link rel="stylesheet" href="/static/app.css">' in html
+    assert "style=" not in html and "<style" not in html and "<script>" not in html
+    assert "badge" not in html
+    login_page = TestClient(client.app).get("/login").text
+    assert 'href="/static/app.css"' in login_page and "style=" not in login_page
+    assert 'for="username"' in login_page and 'for="password"' in login_page
+    assert client.get("/static/app.css").status_code == 200
