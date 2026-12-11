@@ -248,9 +248,6 @@ input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px
 .summary-item { background: var(--white); border: 1px solid var(--line); border-radius: var(--radius); padding: var(--s3) var(--s4); }
 .summary-label { display: block; color: var(--muted); font-size: 0.929rem; }
 .summary-value { display: block; font-size: 1.571rem; font-weight: 600; color: var(--navy); font-variant-numeric: tabular-nums; }
-.summary-item.is-shortlist { border-left: 4px solid var(--ok); }
-.summary-item.is-review { border-left: 4px solid #d97706; }
-.summary-item.is-reject { border-left: 4px solid var(--bad); }
 
 .toolbar { display: flex; flex-wrap: wrap; gap: var(--s3); align-items: flex-end; padding: var(--s4); border-bottom: 1px solid var(--line); }
 .toolbar .field { min-width: 160px; }

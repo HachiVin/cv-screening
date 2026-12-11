@@ -114,6 +114,7 @@ def candidate_rows(
     tanda: str = "",
     urut: str = "skor_turun",
     cari: str = "",
+    tab: str = "",
 ) -> tuple[list[dict], list[dict]]:
     """(kandidat selesai yang lolos filter, kandidat gagal/diproses).
 
@@ -132,11 +133,31 @@ def candidate_rows(
             continue
         if needle and needle not in display_name(row.get("nama")).casefold():
             continue
+        decided = bool(row.get("keputusan"))
+        if (tab == "perlu" and decided) or (tab == "sudah" and not decided):
+            continue
         done.append(_summary_row(row))
     key = {"skor_turun": lambda r: -r["total"], "skor_naik": lambda r: r["total"],
            "masuk": lambda r: r["diterima_pada"]}.get(urut, lambda r: -r["total"])  # fmt: skip
     ranked = [{**row, "peringkat": i} for i, row in enumerate(sorted(done, key=key), start=1)]
     return ranked, other
+
+
+TABS = {"perlu": "Perlu tindakan", "semua": "Semua", "sudah": "Sudah diputuskan"}
+
+
+def next_in_queue(rows: list[dict], current_id: int) -> int | None:
+    """Kandidat berikutnya dalam urutan tab "Perlu tindakan" (skor tertinggi dulu) setelah
+    kandidat yang baru diputuskan; memutar ke awal; None bila semua sudah diputuskan."""
+    queue = [r for r in rows if r["status"] == "selesai"
+             and (r["id"] == current_id or not r.get("keputusan"))]  # fmt: skip
+    queue.sort(key=lambda r: -r["total"])
+    ids = [r["id"] for r in queue]
+    if current_id not in ids:
+        return ids[0] if ids else None
+    position = ids.index(current_id)
+    rest = ids[position + 1 :] + ids[:position]
+    return rest[0] if rest else None
 
 
 def list_summary(rows: list[dict]) -> dict[str, int]:

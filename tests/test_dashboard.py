@@ -350,7 +350,7 @@ def test_search_and_filtered_export(app_client) -> None:
     miss = client.get("/?cari=tidak-ada")
     assert "/kandidat/1" not in miss.text and "cocok dengan filter" in miss.text
     assert (
-        'href="/ekspor.csv?kategori=&amp;tanda=&amp;urut=skor_turun&amp;cari=tidak-ada"'
+        'href="/ekspor.csv?kategori=&amp;tanda=&amp;urut=skor_turun&amp;cari=tidak-ada&amp;tab=perlu"'
         in miss.text
     )
     assert len(client.get("/ekspor.csv?cari=tidak-ada").text.strip().splitlines()) == 1
@@ -442,3 +442,51 @@ def test_detail_education_read_from_stored_extraction(app_client) -> None:
                                     "tahun_selesai": 2019, "status": "lulus"}]  # fmt: skip
     rows = views.detail_view({**repo.get_candidate(1), "ekstraksi": stored})["pendidikan"]
     assert rows[0]["jurusan"] == "Arsitektur Rekaan" and "institusi" not in rows[0]
+
+
+def test_tabs_need_action_default_and_decided(app_client) -> None:
+    client, _ = app_client
+    html = client.get("/").text
+    assert 'aria-current="page">Perlu tindakan (1)<' in html and "/kandidat/1" in html
+    body = {"keputusan": "setuju", "oleh": "Rani", "alasan": "cocok"}
+    client.post("/kandidat/1/keputusan", data=body)
+    need = client.get("/").text
+    assert 'data-href="/kandidat/1"' not in need and "Semua kandidat sudah diputuskan" in need
+    assert 'data-href="/kandidat/1"' in client.get("/?tab=sudah").text
+    assert 'data-href="/kandidat/1"' in client.get("/?tab=semua").text
+    assert "Sudah diputuskan (1)" in need and "Semua (1)" in need
+    exported = client.get("/ekspor.csv?tab=perlu").text.strip().splitlines()
+    assert len(exported) == 1  # ekspor mengikuti tab aktif
+
+
+def test_list_shows_top_concern_text_without_footnote(app_client) -> None:
+    client, repo = app_client
+    html = client.get("/").text
+    row = html.split('data-href="/kandidat/1"')[1].split("</tr>")[0]
+    expected = hr.top_concern(repo.rows[1]["skor"]["tanda"])
+    assert (expected["judul"] or "—") in row
+    assert "Tanda*" not in html and "Tanpa konfirmasi rutin" not in html
+    assert "summary-item is-" not in html and "summary-value is-shortlist" in html
+
+
+def test_next_in_queue_follows_need_action_order() -> None:
+    rows = [{"id": i, "status": "selesai", "total": t, "keputusan": d}
+            for i, t, d in [(1, 80, None), (2, 64, None), (3, 85, {"x": 1}), (4, 70, None),
+                            (5, 40, None)]]  # fmt: skip
+    rows.append({"id": 6, "status": "gagal", "total": None, "keputusan": None})
+    rows[3]["keputusan"] = {"x": 1}  # kandidat 4 baru saja diputuskan
+    assert views.next_in_queue(rows, 4) == 2  # urutan 1(80), 4(70), 2(64), 5(40)
+    rows[4]["keputusan"] = {"x": 1}
+    assert views.next_in_queue(rows, 5) == 1  # memutar ke awal
+    for r in rows:
+        r["keputusan"] = r["keputusan"] or {"x": 1}
+    assert views.next_in_queue(rows, 1) is None
+
+
+def test_save_and_continue_redirects(app_client) -> None:
+    client, _ = app_client
+    body = {"keputusan": "setuju", "oleh": "Rani", "alasan": "cocok", "lanjut": "1"}
+    response = client.post("/kandidat/1/keputusan", data=body, follow_redirects=False)
+    assert response.status_code == 303 and response.headers["location"] == "/?selesai=1"
+    html = client.get("/kandidat/1").text
+    assert 'name="lanjut" value="1">Simpan &amp; lanjut ke kandidat berikutnya<' in html

@@ -9,17 +9,22 @@
   </div>
 </div>
 {% if dihapus %}<p class="alert alert-info" role="status">Data kandidat #{{ dihapus }} sudah dihapus.</p>{% endif %}
+{% if selesai %}<p class="alert alert-info" role="status">Semua kandidat sudah diputuskan.</p>{% endif %}
 
 <section class="summary" aria-label="Ringkasan">
   <div class="summary-item"><span class="summary-label">Total selesai</span><span class="summary-value">{{ ringkasan.total }}</span></div>
-  <div class="summary-item is-shortlist"><span class="summary-label">Shortlist</span><span class="summary-value">{{ ringkasan['Shortlist'] }}</span></div>
-  <div class="summary-item is-review"><span class="summary-label">Perlu ditinjau</span><span class="summary-value">{{ ringkasan['Perlu ditinjau'] }}</span></div>
-  <div class="summary-item is-reject"><span class="summary-label">Tidak lolos</span><span class="summary-value">{{ ringkasan['Tidak lolos'] }}</span></div>
+  <div class="summary-item"><span class="summary-label">Shortlist</span><span class="summary-value is-shortlist">{{ ringkasan['Shortlist'] }}</span></div>
+  <div class="summary-item"><span class="summary-label">Perlu ditinjau</span><span class="summary-value is-review">{{ ringkasan['Perlu ditinjau'] }}</span></div>
+  <div class="summary-item"><span class="summary-label">Tidak lolos</span><span class="summary-value is-reject">{{ ringkasan['Tidak lolos'] }}</span></div>
   <div class="summary-item"><span class="summary-label">Antre / diproses</span><span class="summary-value">{{ ringkasan.proses }}</span></div>
 </section>
 
 <section class="card card-flush">
+  <nav class="tabs" aria-label="Tampilan daftar">
+    {% for key, label in tabs.items() %}<a href="{{ tab_url[key] }}" {% if key == tab %}aria-current="page"{% endif %}>{{ label }} ({{ jumlah_tab[key] }})</a>{% endfor %}
+  </nav>
   <form class="toolbar" method="get" action="/" role="search">
+    <input type="hidden" name="tab" value="{{ tab }}">
     <div class="field">
       <label for="kategori">Kategori sistem</label>
       <select id="kategori" name="kategori">
@@ -48,7 +53,7 @@
     </div>
     <div class="btn-row">
       <button type="submit" class="btn btn-primary">Terapkan</button>
-      {% if filter_aktif %}<a class="btn btn-secondary" href="/">Reset</a>{% endif %}
+      {% if filter_aktif %}<a class="btn btn-secondary" href="{{ tab_url[tab].split('?')[0] }}?tab={{ tab }}">Reset</a>{% endif %}
       <a class="btn btn-secondary" href="{{ ekspor_url }}">Ekspor CSV</a>
     </div>
   </form>
@@ -59,7 +64,7 @@
     <thead><tr>
       <th class="num" scope="col">No.</th><th scope="col">Nama</th><th scope="col">Sumber</th>
       <th scope="col">Masuk (WIB)</th><th class="num" scope="col">Skor</th>
-      <th scope="col">Kategori sistem</th><th class="num" scope="col">Perlu dikonfirmasi*</th>
+      <th scope="col">Kategori sistem</th><th scope="col">Perlu dikonfirmasi</th>
       <th scope="col">Keputusan HR</th>
     </tr></thead>
     <tbody>
@@ -71,14 +76,15 @@
         <td class="nowrap">{{ k.masuk }}</td>
         <td class="num total">{{ k.total | skor }}</td>
         <td>{{ status(k.kategori) }}</td>
-        <td class="num">{{ k.jumlah_tanda }}</td>
+        <td>{% if k.konfirmasi.judul %}{{ k.konfirmasi.judul }}{% if k.konfirmasi.lainnya %} <span class="small muted">+{{ k.konfirmasi.lainnya }}</span>{% endif %}{% else %}—{% endif %}</td>
         <td>{% if k.kategori_akhir %}{{ status(k.kategori_akhir) }} <span class="small muted">{{ k.keputusan_teks.split(':')[0] }}</span>{% else %}<span class="muted">Belum ditinjau</span>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>
   </table>
   </div>
-  <p class="card-note small muted">* Tanpa konfirmasi rutin (ketersediaan bergabung, soft skill) yang dimiliki semua kandidat. Ekspor CSV mengikuti filter yang aktif.</p>
+  {% elif tab == 'perlu' and not filter_aktif and ringkasan.total %}
+  {{ empty('Semua kandidat sudah diputuskan.', 'Lihat tab Sudah diputuskan untuk hasilnya.') }}
   {% elif ringkasan.total %}
   {{ empty('Tidak ada kandidat yang cocok dengan filter.', 'Ubah filter atau pilih Reset.') }}
   {% else %}

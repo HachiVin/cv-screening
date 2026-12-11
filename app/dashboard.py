@@ -51,18 +51,26 @@ def _demo(request: Request) -> bool:
 
 @router.get("/", response_class=HTMLResponse)
 def index(request: Request, kategori: str = "", tanda: str = "", urut: str = "skor_turun",
-          cari: str = "", dihapus: str = ""):  # fmt: skip
-    """Daftar kandidat: ringkasan, filter kategori/tanda, urutan, dan cari nama."""
+          cari: str = "", tab: str = "perlu", dihapus: str = "", selesai: str = ""):  # fmt: skip
+    """Daftar kandidat: ringkasan, tab, filter kategori/tanda, urutan, dan cari nama.
+    Tab bawaan "Perlu tindakan": belum diputuskan HR, skor tertinggi dulu."""
     rows = _repo(request).list_candidates()
     if _demo(request):
         rows = [demo.anonymize_list_row(r) for r in rows]
-    done, other = views.candidate_rows(rows, kategori, tanda, urut, cari)
+    tab = tab if tab in views.TABS else "perlu"
     filters = {"kategori": kategori, "tanda": tanda, "urut": urut, "cari": cari.strip()}
+    done, other = views.candidate_rows(rows, **filters, tab=tab)
+    for row in done:
+        row["konfirmasi"] = hr.top_concern(row["tanda"])
+    counts = {t: len(views.candidate_rows(rows, **filters, tab=t)[0]) for t in views.TABS}
     active = {k: v for k, v in filters.items() if v and (k, v) != ("urut", "skor_turun")}
     return templates.TemplateResponse(request, "index.html", {
         "kandidat": done, "lainnya": other, **filters, "ringkasan": views.list_summary(rows),
-        "filter_aktif": bool(active), "ekspor_url": "/ekspor.csv?" + urlencode(filters),
-        "dihapus": dihapus if dihapus.isdigit() else "", "demo": _demo(request),
+        "tab": tab, "tabs": views.TABS, "jumlah_tab": counts, "filter_aktif": bool(active),
+        "tab_url": {t: "/?" + urlencode({**filters, "tab": t}) for t in views.TABS},
+        "ekspor_url": "/ekspor.csv?" + urlencode({**filters, "tab": tab}),
+        "dihapus": dihapus if dihapus.isdigit() else "", "selesai": selesai == "1",
+        "demo": _demo(request),
     })  # fmt: skip
 
 
@@ -87,6 +95,10 @@ async def decide(request: Request, kandidat_id: int):
     if errors:
         return _render_detail(request, kandidat_id, errors=errors, form=form, status_code=422)
     repo.add_decision(kandidat_id, decision)
+    if form.get("lanjut"):  # "Simpan & lanjut": urutan tab "Perlu tindakan"
+        following = views.next_in_queue(repo.list_candidates(), kandidat_id)
+        target = f"/kandidat/{following}" if following else "/?selesai=1"
+        return RedirectResponse(target, status_code=303)
     return RedirectResponse(f"/kandidat/{kandidat_id}#keputusan", status_code=303)
 
 
@@ -143,13 +155,13 @@ def audit(request: Request):
 
 @router.get("/ekspor.csv")
 def export(request: Request, kategori: str = "", tanda: str = "", urut: str = "skor_turun",
-           cari: str = "") -> Response:  # fmt: skip
+           cari: str = "", tab: str = "") -> Response:  # fmt: skip
     """CSV hasil screening sesuai filter aktif di daftar, termasuk keputusan HR (nama saja,
     tanpa kontak). Dalam mode demo, `cari` dicocokkan dengan label yang tampil."""
     repo = _repo(request)
     raw = repo.list_candidates()
     shown = [demo.anonymize_list_row(r) for r in raw] if _demo(request) else raw
-    ranked, _ = views.candidate_rows(shown, kategori, tanda, urut, cari)
+    ranked, _ = views.candidate_rows(shown, kategori, tanda, urut, cari, tab)
     by_id = {r["id"]: r for r in raw}
     rows = [by_id[r["id"]] for r in ranked]
     details = {r["id"]: repo.get_candidate(r["id"]) or {} for r in rows}
