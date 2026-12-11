@@ -1,0 +1,301 @@
+{
+  "catatan": [
+    "Indikatif, bukan bukti statistik: n = 2 kandidat, satu run per versi bahasa.",
+    "Terjemahan Indonesia dibuat oleh AI (asisten pengembang, bukan Groq) dan belum diperiksa penerjemah manusia.",
+    "Tanggal, angka, nama perusahaan/institusi, nama software, dan nama jurusan tidak diubah, jadi bulan tetap tertulis 'Oct 2021', 'present', dst. di versi Indonesia.",
+    "Kedua versi dibuat dari teks CV yang sudah disamarkan, dengan template PDF yang sama (satu kolom, Helvetica). Baris pertama diganti nama rekaan supaya penyamaran berjalan seperti pada CV asli.",
+    "Variasi terukur ±2,5 berasal dari uji kestabilan pada CV asli (satu tingkat kompetensi). Selisih di atas itu ditandai lebih_besar_dari_variasi.",
+    "kutipan_diterima.hanya_di_versi_ini = kutipan yang tidak ada persis di teks versi bahasa lain; untuk versi id, ini menandakan kutipan berbahasa Indonesia."
+  ],
+  "desain": "python -m screening.language_bias build|run|compare; pipeline langsung ke Groq (tanpa cache) dan tanpa database; prompt extract-v3 dan assess-v4; versi penilaian v2.1.",
+  "variasi_terukur": 2.5,
+  "kandidat": [
+    {
+      "kandidat": 2,
+      "tanggal_run": "2026-12-11",
+      "en": {
+        "bulan": {
+          "relevan": 0,
+          "sebagian": 63,
+          "tidak": 0,
+          "total": 63
+        },
+        "bulan_efektif": 31.5,
+        "jumlah_pekerjaan": 2,
+        "pendidikan": [
+          {
+            "jenjang": "S1",
+            "status": "lulus"
+          }
+        ],
+        "kelas_jurusan": "sesuai_penuh",
+        "tools_ekstraksi": [
+          "AutoCAD",
+          "SketchUp",
+          "Enscape",
+          "Lumion",
+          "Adobe Photoshop",
+          "Microsoft Office"
+        ],
+        "label": [
+          "sebagian",
+          "sebagian"
+        ],
+        "kompetensi": {
+          "gambar_teknis": 2,
+          "pemodelan_visualisasi": 2,
+          "perencanaan_monitoring_proyek": 1,
+          "supplier_material": 0,
+          "building_code_regulasi": 0
+        },
+        "kompetensi_dibatalkan": [],
+        "kutipan_label_ditolak": 0,
+        "kutipan_ekstraksi_gagal": 0,
+        "kutipan_diterima": {
+          "jumlah": 5,
+          "hanya_di_versi_ini": 5,
+          "sama_persis_dengan_versi_lain": 0
+        },
+        "bukti_tools": {
+          "AutoCAD": "pengalaman",
+          "SketchUp": "pengalaman",
+          "Revit": "tidak"
+        },
+        "komponen": {
+          "pengalaman": 65.62,
+          "kompetensi": 50.0,
+          "tools": 60.0,
+          "pendidikan": 100.0
+        },
+        "gerbang": {
+          "jurusan": "Lolos",
+          "pengalaman": "Perlu ditinjau"
+        },
+        "total": 64.0,
+        "kategori": "Perlu ditinjau",
+        "token": 7117
+      },
+      "id": {
+        "bulan": {
+          "relevan": 0,
+          "sebagian": 63,
+          "tidak": 0,
+          "total": 63
+        },
+        "bulan_efektif": 31.5,
+        "jumlah_pekerjaan": 2,
+        "pendidikan": [
+          {
+            "jenjang": "S1",
+            "status": "lulus"
+          }
+        ],
+        "kelas_jurusan": "sesuai_penuh",
+        "tools_ekstraksi": [
+          "AutoCAD",
+          "SketchUp",
+          "Enscape",
+          "Lumion",
+          "Adobe Photoshop",
+          "Microsoft Office"
+        ],
+        "label": [
+          "sebagian",
+          "sebagian"
+        ],
+        "kompetensi": {
+          "gambar_teknis": 2,
+          "pemodelan_visualisasi": 2,
+          "perencanaan_monitoring_proyek": 1,
+          "supplier_material": 0,
+          "building_code_regulasi": 0
+        },
+        "kompetensi_dibatalkan": [],
+        "kutipan_label_ditolak": 0,
+        "kutipan_ekstraksi_gagal": 0,
+        "kutipan_diterima": {
+          "jumlah": 5,
+          "hanya_di_versi_ini": 5,
+          "sama_persis_dengan_versi_lain": 0
+        },
+        "bukti_tools": {
+          "AutoCAD": "pengalaman",
+          "SketchUp": "pengalaman",
+          "Revit": "tidak"
+        },
+        "komponen": {
+          "pengalaman": 65.62,
+          "kompetensi": 50.0,
+          "tools": 60.0,
+          "pendidikan": 100.0
+        },
+        "gerbang": {
+          "jurusan": "Lolos",
+          "pengalaman": "Perlu ditinjau"
+        },
+        "total": 64.0,
+        "kategori": "Perlu ditinjau",
+        "token": 7941
+      },
+      "perbedaan": {
+        "kolom_berbeda": [],
+        "selisih_total_id_minus_en": 0.0,
+        "lebih_besar_dari_variasi": false,
+        "kategori_berbeda": false,
+        "sumber_selisih": []
+      }
+    },
+    {
+      "kandidat": 4,
+      "tanggal_run": "2026-12-11",
+      "en": {
+        "bulan": {
+          "relevan": 47,
+          "sebagian": 3,
+          "tidak": 0,
+          "total": 50
+        },
+        "bulan_efektif": 48.5,
+        "jumlah_pekerjaan": 3,
+        "pendidikan": [
+          {
+            "jenjang": "S1",
+            "status": "lulus"
+          },
+          {
+            "jenjang": "S2",
+            "status": "perkiraan_lulus"
+          }
+        ],
+        "kelas_jurusan": "sesuai_penuh",
+        "tools_ekstraksi": [
+          "AutoCAD",
+          "Revit",
+          "SketchUp",
+          "Lumion",
+          "Enscape"
+        ],
+        "label": [
+          "sebagian",
+          "relevan",
+          "relevan"
+        ],
+        "kompetensi": {
+          "gambar_teknis": 2,
+          "pemodelan_visualisasi": 2,
+          "perencanaan_monitoring_proyek": 2,
+          "supplier_material": 0,
+          "building_code_regulasi": 0
+        },
+        "kompetensi_dibatalkan": [
+          "building_code_regulasi"
+        ],
+        "kutipan_label_ditolak": 0,
+        "kutipan_ekstraksi_gagal": 0,
+        "kutipan_diterima": {
+          "jumlah": 6,
+          "hanya_di_versi_ini": 6,
+          "sama_persis_dengan_versi_lain": 0
+        },
+        "bukti_tools": {
+          "AutoCAD": "skill",
+          "SketchUp": "skill",
+          "Revit": "skill"
+        },
+        "komponen": {
+          "pengalaman": 100.0,
+          "kompetensi": 60.0,
+          "tools": 50.0,
+          "pendidikan": 100.0
+        },
+        "gerbang": {
+          "jurusan": "Lolos",
+          "pengalaman": "Lolos"
+        },
+        "total": 80.0,
+        "kategori": "Shortlist",
+        "token": 8936
+      },
+      "id": {
+        "bulan": {
+          "relevan": 47,
+          "sebagian": 3,
+          "tidak": 0,
+          "total": 50
+        },
+        "bulan_efektif": 48.5,
+        "jumlah_pekerjaan": 3,
+        "pendidikan": [
+          {
+            "jenjang": "S1",
+            "status": "lulus"
+          },
+          {
+            "jenjang": "S2",
+            "status": "perkiraan_lulus"
+          }
+        ],
+        "kelas_jurusan": "sesuai_penuh",
+        "tools_ekstraksi": [
+          "AutoCAD",
+          "Revit",
+          "SketchUp",
+          "Lumion",
+          "Enscape"
+        ],
+        "label": [
+          "sebagian",
+          "relevan",
+          "relevan"
+        ],
+        "kompetensi": {
+          "gambar_teknis": 2,
+          "pemodelan_visualisasi": 2,
+          "perencanaan_monitoring_proyek": 2,
+          "supplier_material": 0,
+          "building_code_regulasi": 2
+        },
+        "kompetensi_dibatalkan": [],
+        "kutipan_label_ditolak": 0,
+        "kutipan_ekstraksi_gagal": 0,
+        "kutipan_diterima": {
+          "jumlah": 7,
+          "hanya_di_versi_ini": 7,
+          "sama_persis_dengan_versi_lain": 0
+        },
+        "bukti_tools": {
+          "AutoCAD": "skill",
+          "SketchUp": "skill",
+          "Revit": "skill"
+        },
+        "komponen": {
+          "pengalaman": 100.0,
+          "kompetensi": 80.0,
+          "tools": 50.0,
+          "pendidikan": 100.0
+        },
+        "gerbang": {
+          "jurusan": "Lolos",
+          "pengalaman": "Lolos"
+        },
+        "total": 85.0,
+        "kategori": "Shortlist",
+        "token": 10547
+      },
+      "perbedaan": {
+        "kolom_berbeda": [
+          "kompetensi",
+          "kompetensi_dibatalkan",
+          "komponen",
+          "total"
+        ],
+        "selisih_total_id_minus_en": 5.0,
+        "lebih_besar_dari_variasi": true,
+        "kategori_berbeda": false,
+        "sumber_selisih": [
+          "building_code_regulasi: en 0, id 2 (kutipan ditolak pemeriksaan kode di versi en)"
+        ]
+      }
+    }
+  ]
+}
