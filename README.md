@@ -36,7 +36,7 @@ flowchart LR
         D[Folder data/inbox/&lt;lowongan&gt;/<br/>simulasi ekspor JobStreet]
     end
     N[n8n<br/>:5679]
-    A[App FastAPI<br/>/ingest, dashboard<br/>:8200]
+    A[App FastAPI<br/>/ingest, worker antrean,<br/>dashboard :8200]
     P[(PostgreSQL<br/>:5433<br/>data pribadi di skema terpisah)]
     G[Groq LLM<br/>teks sudah disamarkan]
     E[Embedding e5<br/>lokal, informasi saja]
@@ -57,7 +57,9 @@ flowchart LR
 ## Alur pipeline
 
 ```
-Form / Folder ─► n8n ─► POST /ingest
+Form / Folder ─► n8n ─► POST /ingest: cek API key, format, lowongan, duplikat
+                        ─► simpan ke antrean Postgres ─► 202 + id kandidat
+Worker (WORKER_COUNT thread, ambil CV dengan FOR UPDATE SKIP LOCKED):
   1 baca PDF (PyMuPDF, urutan per kolom; OCR Tesseract untuk halaman pindaian)
     atau DOCX (python-docx, urutan dokumen)
   2 samarkan data pribadi (regex + nama)      ─► data asli ke skema `pribadi`
@@ -66,8 +68,14 @@ Form / Folder ─► n8n ─► POST /ingest
   5 hitung bulan, gerbang, skor, kategori, tanda (kode)
   6 kemiripan embedding (informasi saja)
   7 simpan + jejak setiap langkah (Postgres) ─► dashboard
-  8 notifikasi DingTalk (antrean latar; gagal kirim tidak menggagalkan /ingest)
+  8 notifikasi DingTalk (antrean latar; gagal kirim tidak menggagalkan pemrosesan)
+  9 CV dari folder dipindah ke diproses/ atau gagal/
 ```
+
+Status: `antre` → `sedang diproses` → `selesai` | `gagal`, lihat
+`GET /kandidat/{id}/status` (X-API-Key) atau tabel "Dalam antrean / sedang diproses"
+di dashboard. Antrean tahan restart: CV yang macet dikembalikan ke antrean saat app
+start. Detail di PRD 3.
 
 Detail aturan ada di PRD:
 
@@ -126,6 +134,7 @@ Isi `.env` sendiri. File ini ada di `.gitignore` dan tidak boleh di-commit.
 | `DASHBOARD_USER`, `DASHBOARD_PASSWORD` | Login dashboard (HTTP Basic). Wajib: bila salah satu kosong, dashboard menjawab 503. |
 | `DASHBOARD_URL` | Opsional. Alamat dashboard untuk tautan di notifikasi (bawaan `http://127.0.0.1:8200`). |
 | `PIPELINE_TIMEOUT`, `LLM_CACHE_DIR`, `INBOX_DIR` | Opsional, biarkan kosong |
+| `WORKER_COUNT` | Jumlah worker antrean (bawaan 1; kuota Groq gratis kecil) |
 
 ### 2. Jalankan layanan
 
@@ -249,10 +258,23 @@ Langkah lengkapnya ada di [n8n/README.md](n8n/README.md#menambah-lowongan-baru).
 .venv\Scripts\ruff check .
 ```
 
-`tests/test_deletion_postgres.py` menguji hapus data di Postgres sungguhan dan
-hanya berjalan bila `TEST_DATABASE_URL` menunjuk database khusus uji yang
-namanya berakhiran `_test` (isinya dikosongkan oleh test), misalnya
-`cv_screening_test` di container Postgres yang sama.
+`tests/test_deletion_postgres.py` dan `tests/test_queue_postgres.py` (antrean,
+`SKIP LOCKED`) memakai Postgres sungguhan dan hanya berjalan bila
+`TEST_DATABASE_URL` menunjuk database khusus uji yang namanya berakhiran `_test`
+(isinya dikosongkan oleh test), misalnya `cv_screening_test` di container Postgres
+yang sama. Cara menjalankannya di dalam container app, dengan URL dibentuk dari
+`DATABASE_URL` container tanpa dicetak (bash):
+
+```bash
+docker compose exec -T postgres createdb -U cv cv_screening_test   # sekali saja
+W="$(pwd -W)"   # Git Bash; di Linux/macOS: W="$(pwd)"
+MSYS_NO_PATHCONV=1 docker compose run --rm --no-deps -T \
+  -e DINGTALK_WEBHOOK_URL= -e DINGTALK_SECRET= \
+  -v "$W/tests:/app/tests:ro" -v "$W/n8n:/app/n8n:ro" -v "$W/screening:/app/screening:ro" \
+  -v "$W/app:/app/app:ro" -v "$W/sql:/app/sql:ro" -v "$W/pyproject.toml:/app/pyproject.toml:ro" \
+  app sh -c 'pip install -q pytest httpx && \
+    TEST_DATABASE_URL="${DATABASE_URL%/*}/cv_screening_test" python -m pytest -q tests'
+```
 
 **Uji end-to-end lewat API.** App harus berjalan. Perintah ini membaca
 `INGEST_API_KEY` dari `.env` tanpa mencetaknya.
@@ -299,7 +321,8 @@ screening/          pipeline: pdf_reader, docx_reader, pii, extract, assess, exp
                     scoring, tool_evidence, interview, embed, notify, deletion, pipeline, db, config,
                     language (deteksi bahasa CV), e2e, stability, results_export,
                     language_bias (uji bias bahasa, hasil di evaluasi/uji_bahasa.json)
-app/                FastAPI: main (/ingest, /retensi/jalankan), inbox (/inbox/pindah),
+app/                FastAPI: main (/ingest, /kandidat/{id}/status, /retensi/jalankan),
+                    worker (antrean), inbox (/inbox/pindah),
                     auth (login), dashboard, views, audit (/audit)
 app/templates/      halaman dashboard (Jinja2)
 criteria/           kriteria lowongan (JSON)
@@ -321,7 +344,9 @@ PRD.md, EVALUASI.md
   `pribadi` dan hanya tampil di dashboard HR.
 - **Atribut yang tidak dinilai:** usia, jenis kelamin, agama, status
   pernikahan, foto, dan nama kampus (PRD 7).
-- **Endpoint terlindung:** `/ingest` dan `/inbox/*` wajib memakai header
+- **Antrean:** berkas CV yang menunggu diproses disimpan di skema `pribadi`
+  (`pribadi.antrean`) dan dihapus begitu CV selesai atau gagal permanen.
+- **Endpoint terlindung:** `/ingest`, `/kandidat/{id}/status`, dan `/inbox/*` wajib memakai header
   `X-API-Key`. `/inbox/pindah` hanya menerima nama berkas `.pdf`/`.docx` di dalam
   `data/inbox/<id_lowongan>/` dan tujuan `diproses`/`gagal`. Path traversal
   ditolak.

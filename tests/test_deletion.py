@@ -12,7 +12,7 @@ from app.main import AppState, create_app
 from screening.config import parse_retention_days
 from screening.deletion import FileLocations, cache_files, run_retention
 from tests.memory_repo import MemoryRepo
-from tests.test_api import KEY, FakeEmbedder, ScriptedClient, make_pdf, post
+from tests.test_api import KEY, FakeEmbedder, ScriptedClient, make_pdf, submit
 from tests.test_assess import CV
 
 HR = ("hr-uji", "sandi-uji-rekaan")
@@ -36,7 +36,7 @@ def env(tmp_path: Path):
                      dashboard_password=HR[1])  # fmt: skip
     with TestClient(create_app(state)) as client:
         client.auth = HR
-        assert post(client, pdf).status_code == 200
+        assert submit(client, pdf)["status"] == "selesai"
         client.post("/kandidat/1/keputusan",
                     data={"keputusan": "setuju", "oleh": "Sari", "alasan": "cocok"})  # fmt: skip
         yield client, repo, state, tmp_path
@@ -128,7 +128,7 @@ def test_retention_deletes_only_older_candidates(env) -> None:
     client, repo, state, tmp = env
     state.retention_days = 30
     repo._clock += timedelta(days=31)
-    assert post(client, make_pdf(CV + "\nKandidat baru")).status_code == 200  # id 2, baru
+    assert submit(client, make_pdf(CV + "\nKandidat baru"))["status"] == "selesai"  # id 2, baru
     anonymous = TestClient(client.app)
     assert anonymous.post("/retensi/jalankan").status_code == 401  # perlu API key
     response = anonymous.post("/retensi/jalankan", headers={"X-API-Key": KEY}).json()

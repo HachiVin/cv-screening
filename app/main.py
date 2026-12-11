@@ -1,10 +1,12 @@
 """FastAPI: /ingest, /health, dan dashboard HR (app/dashboard.py).
 
-Setelah hasil (atau kegagalan) tersimpan, notifikasi DingTalk dimasukkan ke antrean
-latar (screening/notify.py); kegagalan kirim tidak memengaruhi respons /ingest.
+/ingest memeriksa API key, format berkas, lowongan, dan duplikat secara langsung, lalu
+menyimpan CV di antrean Postgres dan menjawab 202 + id kandidat. Pemrosesan dilakukan
+worker (app/worker.py, WORKER_COUNT thread); statusnya bisa dilihat di
+GET /kandidat/{id}/status. Batas waktu satu CV di worker: PIPELINE_TIMEOUT detik.
 
-/ingest berjalan sinkron (PoC). Batas waktunya PIPELINE_TIMEOUT detik: jeda 429
-Groq dan timeout HTTP tidak boleh melewati batas itu (lihat GroqClient.deadline).
+Setelah hasil (atau kegagalan) tersimpan, notifikasi DingTalk dimasukkan ke antrean
+latar (screening/notify.py); kegagalan kirim tidak memengaruhi pemrosesan.
 """
 
 from __future__ import annotations
@@ -12,7 +14,6 @@ from __future__ import annotations
 import hashlib
 import logging
 import secrets
-import time
 from collections.abc import Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -25,36 +26,21 @@ from fastapi.responses import JSONResponse
 from app.auth import require_dashboard_login
 from app.dashboard import router as dashboard_router
 from app.inbox import router as inbox_router
-from app.views import display_name
-from screening.db import Repository
+from app.worker import WorkerPool, failure_reason, process_job
+from screening.db import DONE, FAILED, Repository
 from screening.deletion import FileLocations, run_retention
+from screening.docx_reader import DOC, DOCX, PDF, detect_format
 from screening.embed import Embedder
-from screening.extract import DeadlineExceededError, LlmClient, QuotaExceededError
-from screening.interview import jobs_from_result, suggest_questions, top_questions
+from screening.extract import LlmClient
 from screening.language import backfill_languages
-from screening.notify import (
-    FAILURE_STEP,
-    DingTalkConfig,
-    DingTalkNotifier,
-    NotificationQueue,
-    failure_notice,
-    success_notice,
-)
+from screening.notify import DingTalkConfig, DingTalkNotifier, NotificationQueue
 from screening.pdf_reader import OcrFn, default_ocr
-from screening.pipeline import (
-    InvalidPdfError,
-    NeedsOcrError,
-    PipelineContext,
-    StepRecorder,
-    UnsupportedFormatError,
-    run_pipeline,
-)
 
 log = logging.getLogger(__name__)
 
 MAX_FILE_BYTES = 10 * 1024 * 1024
-MAX_ATTEMPTS = 10  # batas wajar untuk field percobaan/maks_percobaan dari n8n
 SOURCES = ("form", "folder")
+STALE_MARGIN = 60.0  # detik di atas PIPELINE_TIMEOUT sebelum CV dianggap macet
 
 
 @dataclass
@@ -75,6 +61,7 @@ class AppState:
     )
     retention_days: int | None = None  # None = retensi nonaktif
     ocr: OcrFn | None = None  # OCR Tesseract untuk halaman PDF tanpa teks
+    worker_count: int = 0  # 0 = tanpa thread worker (test memproses antrean sendiri)
 
     @property
     def file_locations(self) -> FileLocations:
@@ -88,17 +75,30 @@ def create_app(state: AppState | None = None) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         app.state.deps = deps_ = state or _production_state()
-        app.state.notifications = NotificationQueue(
+        app.state.notifications = notifications = NotificationQueue(
             deps_.notifier,
             lambda kandidat_id, step: deps_.repo.save_steps(kandidat_id, [step]),
             deps_.repo.failure_notified,
         )
+        recovered = deps_.repo.recover_stale(deps_.pipeline_timeout + STALE_MARGIN)
+        if recovered:
+            log.info("antrean: %d CV macet dikembalikan ke antrean", recovered)
+        app.state.workers = workers = WorkerPool(
+            deps_.repo.claim_job, lambda job: process_job(deps_, notifications, job),
+            deps_.worker_count,
+        )  # fmt: skip
+        workers.start()
+        log.info("worker antrean: %d", deps_.worker_count)
         yield
-        app.state.notifications.drain(timeout=90)
+        workers.stop(timeout=deps_.pipeline_timeout)
+        notifications.drain(timeout=90)
 
     app = FastAPI(title="CV Screening", lifespan=lifespan)
     app.add_api_route("/health", health, methods=["GET"])
-    app.add_api_route("/ingest", ingest, methods=["POST"], dependencies=[Depends(require_api_key)])
+    app.add_api_route("/ingest", ingest, methods=["POST"], status_code=202,
+                      dependencies=[Depends(require_api_key)])  # fmt: skip
+    app.add_api_route("/kandidat/{kandidat_id}/status", candidate_status, methods=["GET"],
+                      dependencies=[Depends(require_api_key)])  # fmt: skip
     app.include_router(inbox_router, dependencies=[Depends(require_api_key)])
     app.add_api_route("/retensi/jalankan", run_retention_now, methods=["POST"],
                       dependencies=[Depends(require_api_key)])  # fmt: skip
@@ -134,7 +134,7 @@ def _production_state() -> AppState:
         repo, settings.ingest_api_key, factory, embedder, settings.pipeline_timeout,
         settings.llm_cache_dir, settings.inbox_dir, settings.dashboard_user,
         settings.dashboard_password, DingTalkNotifier(dingtalk),
-        retention_days=settings.retention_days, ocr=ocr,
+        retention_days=settings.retention_days, ocr=ocr, worker_count=settings.worker_count,
     )  # fmt: skip
 
 
@@ -173,130 +173,79 @@ def ingest(
     file: Annotated[UploadFile, File()],
     lowongan_id: Annotated[str, Form()],
     sumber: Annotated[str, Form()],
-    percobaan: Annotated[int, Form()] = 1,
-    maks_percobaan: Annotated[int, Form()] = 1,
 ) -> JSONResponse:
-    """Terima satu CV, jalankan seluruh pipeline, simpan, dan kembalikan hasilnya.
+    """Periksa satu CV lalu masukkan ke antrean: 202 + id kandidat.
 
-    `percobaan`/`maks_percobaan` (mulai 1) dikirim n8n saat mengulang karena 429.
-    Tanpa field ini, kiriman dianggap percobaan terakhir.
+    Ditolak langsung: sumber tidak sah (422), berkas kosong/terlalu besar atau bukan
+    PDF/DOCX (422), lowongan tidak dikenal (404), duplikat (409).
     """
     state = deps(request)
     if sumber not in SOURCES:
         raise HTTPException(422, f"sumber harus salah satu dari {SOURCES}")
-    if not 1 <= percobaan <= maks_percobaan <= MAX_ATTEMPTS:
-        raise HTTPException(422, f"percobaan harus 1..maks_percobaan (maks. {MAX_ATTEMPTS})")
     data = file.file.read(MAX_FILE_BYTES + 1)
     if not data or len(data) > MAX_FILE_BYTES:
         raise HTTPException(422, "file kosong atau lebih dari 10 MB")
-    criteria = state.repo.get_criteria(lowongan_id)
-    if criteria is None:
+    _check_format(data)
+    if state.repo.get_criteria(lowongan_id) is None:
         raise HTTPException(404, f"lowongan '{lowongan_id}' tidak dikenal")
     digest = hashlib.sha256(data).hexdigest()
-    kandidat_id = _claim_candidate(state.repo, lowongan_id, sumber, digest)
-    deadline = time.monotonic() + state.pipeline_timeout
-    ctx = PipelineContext(
-        criteria, lambda: state.client_factory(deadline), state.embedder, state.cache_dir,
-        Path(file.filename or "cv").stem, deadline=deadline, ocr=state.ocr,
+    kandidat_id = _enqueue(state.repo, lowongan_id, sumber, digest, data, file.filename or "cv")
+    request.app.state.workers.wake()
+    return JSONResponse(
+        {"kandidat_id": kandidat_id, "status": "antre"}, status_code=202,
+        headers={"Location": f"/kandidat/{kandidat_id}/status"},
     )  # fmt: skip
-    queue: NotificationQueue = request.app.state.notifications
-    attempt = (percobaan, maks_percobaan)
-    return _run_and_save(state, queue, kandidat_id, data, file.filename or "", ctx, attempt)
 
 
-def _claim_candidate(repo: Repository, lowongan_id: str, sumber: str, digest: str) -> int:
-    """Buat kandidat; tolak duplikat (409). Kandidat yang dulu gagal boleh diproses ulang."""
+def _check_format(data: bytes) -> None:
+    """Format dikenali dari isi berkas (bukan nama); hanya PDF dan DOCX (422)."""
+    kind = detect_format(data)
+    if kind == DOC:
+        raise HTTPException(422, {"pesan": "format .doc lama tidak didukung; simpan ulang "
+                                           "sebagai .docx atau PDF"})  # fmt: skip
+    if kind not in (PDF, DOCX):
+        raise HTTPException(422, {"pesan": "format berkas tidak didukung; kirim PDF atau DOCX"})
+
+
+def _enqueue(
+    repo: Repository, lowongan_id: str, sumber: str, digest: str, data: bytes, filename: str
+) -> int:
+    """Kandidat baru di antrean; tolak duplikat (409). Kandidat yang dulu gagal diantrekan
+    ulang."""
     existing = repo.find_candidate(lowongan_id, digest)
     if existing is not None:
         kandidat_id, status = existing
-        if status != "gagal":
+        if status != FAILED:
             raise HTTPException(
                 409, {"pesan": "CV ini sudah pernah dikirim", "kandidat_id": kandidat_id,
                       "status": status},
             )  # fmt: skip
-        repo.restart_candidate(kandidat_id, sumber)
+        repo.resubmit(kandidat_id, sumber, data, filename)
         return kandidat_id
     try:
-        return repo.create_candidate(lowongan_id, sumber, digest)
+        return repo.enqueue(lowongan_id, sumber, digest, data, filename)
     except Exception as exc:  # balapan dua kiriman bersamaan: UNIQUE di database
         if "unique" in str(exc).lower() or "duplicate" in str(exc).lower():
             raise HTTPException(409, {"pesan": "CV ini sudah pernah dikirim"}) from exc
         raise
 
 
-def _run_and_save(
-    state: AppState, queue: NotificationQueue, kandidat_id: int, data: bytes, filename: str,
-    ctx: PipelineContext, attempt: tuple[int, int] = (1, 1),
-) -> JSONResponse:  # fmt: skip
-    rec, vacancy = StepRecorder(ctx.deadline), ctx.criteria.lowongan
-    try:
-        result = run_pipeline(data, ctx, rec)
-    except Exception as exc:
-        state.repo.save_failure(kandidat_id, f"{type(exc).__name__}: {exc}", rec.steps)
-        _notify_failure(queue, kandidat_id, filename, vacancy, exc, attempt)
-        raise _http_error(exc, kandidat_id) from exc
-    state.repo.save_success(kandidat_id, filename, result)
-    state.repo.save_steps(kandidat_id, rec.steps)
-    score = result.score
-    name = display_name(result.masked.found.names)
-    jobs = jobs_from_result(result.extraction.data.experiences,
-                            [x.label for x in result.assessment.labels])  # fmt: skip
-    names = {k.id: k.nama for k in ctx.criteria.kompetensi}
-    values = {c.id: c.nilai for c in result.assessment.competencies}
-    questions = top_questions(suggest_questions(score.flags, jobs, names, values))
-    queue.submit(kandidat_id, success_notice(
-        kandidat_id, name, vacancy, score.total, score.category, score.flags, score.reasons,
-        questions,
-    ))  # fmt: skip
-    return JSONResponse({
-        "kandidat_id": kandidat_id, "kategori": score.category, "skor": score.total,
-        "tanda": score.flags,
-    })  # fmt: skip
-
-
-def _notify_failure(
-    queue: NotificationQueue, kandidat_id: int, filename: str, vacancy: str, exc: Exception,
-    attempt: tuple[int, int],
-) -> None:  # fmt: skip
-    """Notifikasi gagal: 429 hanya pada percobaan terakhir; selain itu langsung.
-
-    Batas 1 pesan per kandidat dicek di antrean (failure_notified).
-    """
-    current, maximum = attempt
-    if isinstance(exc, QuotaExceededError) and current < maximum:
-        note = f"429 pada percobaan {current}/{maximum}; notifikasi hanya di percobaan terakhir"
-        queue.skip(kandidat_id, FAILURE_STEP, note)
-        return
-    queue.submit(kandidat_id, failure_notice(kandidat_id, filename, vacancy, _failure_reason(exc)))
-
-
-def _failure_reason(exc: Exception) -> str:
-    """Alasan gagal untuk notifikasi HR, tanpa pesan teknis (bisa memuat isi CV)."""
-    if isinstance(exc, QuotaExceededError):
-        return "kuota LLM habis (429); n8n akan mencoba ulang"
-    if isinstance(exc, DeadlineExceededError):
-        return "melebihi batas waktu pemrosesan"
-    if isinstance(exc, NeedsOcrError):
-        return "PDF tanpa teks yang terbaca, juga lewat OCR"
-    if isinstance(exc, UnsupportedFormatError):
-        return "format berkas tidak didukung (hanya PDF atau DOCX)"
-    if isinstance(exc, InvalidPdfError):
-        return "berkas bukan PDF/DOCX yang bisa dibaca"
-    return "kesalahan internal; lihat jejak langkah di dashboard"
-
-
-def _http_error(exc: Exception, kandidat_id: int) -> HTTPException:
-    """Petakan kegagalan pipeline ke status HTTP."""
-    detail = {"pesan": str(exc), "kandidat_id": kandidat_id}
-    if isinstance(exc, QuotaExceededError):
-        headers = {"Retry-After": str(int(exc.retry_after))} if exc.retry_after else None
-        return HTTPException(429, detail, headers=headers)
-    if isinstance(exc, DeadlineExceededError):
-        return HTTPException(504, detail)
-    if isinstance(exc, NeedsOcrError | InvalidPdfError):
-        return HTTPException(422, detail)
-    log.exception("pipeline gagal untuk kandidat %s", kandidat_id)
-    return HTTPException(500, {"pesan": "kesalahan internal", "kandidat_id": kandidat_id})
+def candidate_status(request: Request, kandidat_id: int) -> dict:
+    """Status pemrosesan satu kandidat (API key). Tanpa data pribadi."""
+    row = deps(request).repo.job_status(kandidat_id)
+    if row is None:
+        raise HTTPException(404, "kandidat tidak ditemukan")
+    out: dict = {"kandidat_id": kandidat_id, "status": row["status"]}
+    if row.get("percobaan") is not None:
+        out["percobaan"] = row["percobaan"]
+        out["tersedia_pada"] = row["tersedia_pada"].isoformat() if row["tersedia_pada"] else None
+    if row["status"] == DONE:
+        out.update(kategori=row["kategori"], skor=row["total"], tanda=row["tanda"])
+    elif row["status"] == FAILED:
+        out["alasan"] = failure_reason(row["error"])
+    elif row.get("error"):
+        out["catatan"] = row["error"][:200]  # mis. jeda setelah 429
+    return out
 
 
 app = create_app()

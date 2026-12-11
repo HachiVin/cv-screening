@@ -47,10 +47,31 @@ Tidak masuk (disebut di presentasi sebagai pengembangan):
 ## 3. Alur
 
 ```
-Form / Folder ─► n8n ─► POST /ingest ─► 1 baca PDF/DOCX ─► 2 samarkan data pribadi
-─► 3 ekstraksi (LLM) ─► 4 rapikan & hitung (kode) ─► 5 saring & nilai
-─► 6 ranking & kategori (kode) ─► 7 simpan & dashboard ─► 8 notifikasi DingTalk
+Form / Folder ─► n8n ─► POST /ingest (cek, simpan ke antrean, 202) ─► worker:
+1 baca PDF/DOCX ─► 2 samarkan data pribadi ─► 3 ekstraksi (LLM)
+─► 4 rapikan & hitung (kode) ─► 5 saring & nilai ─► 6 ranking & kategori (kode)
+─► 7 simpan & dashboard ─► 8 notifikasi DingTalk
 ```
+
+Antrean (sejak batch E). `/ingest` hanya memeriksa API key, format berkas (PDF/DOCX
+dari isi berkas), lowongan, dan duplikat secara langsung (401/422/404/409). Setelah
+lolos, berkas disimpan di antrean Postgres (`pribadi.antrean`, karena memuat CV asli
+dan nama file), kandidat berstatus `antre`, dan jawabannya 202 + id kandidat.
+- Worker (thread di app, sebanyak `WORKER_COUNT`, bawaan 1 karena kuota Groq gratis)
+  mengambil CV dengan `SELECT ... FOR UPDATE SKIP LOCKED`, jadi dua worker tidak
+  pernah mengambil CV yang sama. Status: `antre` → `sedang diproses` → `selesai` |
+  `gagal`.
+- Hasil disimpan dan CV dikeluarkan dari antrean dalam satu transaksi, jadi CV yang
+  sudah selesai tidak diproses ulang. Berkas di antrean dihapus begitu CV selesai
+  atau gagal permanen.
+- Antrean tidak hilang saat restart. Saat app start, CV `sedang diproses` yang
+  diambil lebih lama dari `PIPELINE_TIMEOUT` + 60 detik dikembalikan ke antrean.
+- Status satu kandidat: `GET /kandidat/{id}/status` (API key). Dashboard menampilkan
+  tabel "Dalam antrean / sedang diproses".
+- CV dari folder dipindah ke `diproses/` atau `gagal/` oleh worker setelah CV selesai
+  diproses, bukan oleh n8n.
+- Format berkas yang rusak (mis. PDF korup) baru ketahuan di worker: CV gagal dan HR
+  dinotifikasi.
 
 Langkah 0, sekali per lowongan: kriteria lowongan disimpan sebagai data
 terstruktur (bagian 5). Di PoC ditulis tangan dan disetujui pengguna; LLM yang

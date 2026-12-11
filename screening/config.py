@@ -10,7 +10,8 @@ from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parent.parent
 GROQ_BASE_URL = "https://api.groq.com/openai/v1"
-DEFAULT_PIPELINE_TIMEOUT = 240.0  # detik untuk satu /ingest (sinkron)
+DEFAULT_PIPELINE_TIMEOUT = 240.0  # detik untuk satu CV di worker
+DEFAULT_WORKER_COUNT = 1  # kuota Groq gratis kecil; lebih banyak worker tidak mempercepat
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,7 @@ class AppSettings:
     dashboard_user: str = field(default="", repr=False)  # login dashboard; kosong = 503
     dashboard_password: str = field(default="", repr=False)
     retention_days: int | None = None  # RETENSI_HARI; kosong = retensi nonaktif
+    worker_count: int = DEFAULT_WORKER_COUNT  # WORKER_COUNT: thread worker antrean
 
 
 def _require(*names: str) -> None:
@@ -63,7 +65,18 @@ def load_app_settings() -> AppSettings:
         dashboard_user=os.getenv("DASHBOARD_USER", ""),
         dashboard_password=os.getenv("DASHBOARD_PASSWORD", ""),
         retention_days=parse_retention_days(os.getenv("RETENSI_HARI", "")),
+        worker_count=parse_positive_int("WORKER_COUNT", DEFAULT_WORKER_COUNT),
     )
+
+
+def parse_positive_int(name: str, default: int) -> int:
+    """Bilangan bulat >= 1 dari variabel lingkungan; kosong = bawaan."""
+    value = os.getenv(name, "").strip()
+    if not value:
+        return default
+    if not value.isdigit() or int(value) < 1:
+        raise RuntimeError(f"{name} harus bilangan bulat >= 1")
+    return int(value)
 
 
 def parse_retention_days(value: str) -> int | None:

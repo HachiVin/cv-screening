@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from app.main import AppState, create_app
 from screening.db import PostgresRepository
 from screening.deletion import FileLocations, run_retention
-from tests.test_api import KEY, FakeEmbedder, ScriptedClient, make_pdf, post
+from tests.test_api import KEY, FakeEmbedder, ScriptedClient, make_pdf, submit
 from tests.test_assess import CV
 
 URL = os.getenv("TEST_DATABASE_URL", "")
@@ -41,8 +41,8 @@ def pg():
                      dashboard_user="hr", dashboard_password="sandi")  # fmt: skip
     with TestClient(create_app(state)) as client:
         client.auth = ("hr", "sandi")
-        assert post(client, make_pdf(CV)).status_code == 200
-        assert post(client, make_pdf(CV + "\nKandidat kedua")).status_code == 200
+        assert submit(client, make_pdf(CV))["status"] == "selesai"
+        assert submit(client, make_pdf(CV + "\nKandidat kedua"))["status"] == "selesai"
         client.post("/kandidat/1/keputusan",
                     data={"keputusan": "setuju", "oleh": "Sari", "alasan": "cocok"})  # fmt: skip
         yield client, repo

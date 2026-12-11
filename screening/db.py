@@ -11,7 +11,7 @@ dashboard membaca bentuk data yang sama di keduanya.
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -22,6 +22,21 @@ from screening.scoring import SCORING_VERSION
 PERSONAL_TABLE = "pribadi.data_pribadi"
 RESULT_TABLES = (PERSONAL_TABLE, "ekstraksi", "penilaian", "skor")
 DECISIONS = ("setuju", "tolak", "ubah_kategori")
+QUEUE_TABLE = "pribadi.antrean"
+QUEUED, RUNNING, DONE, FAILED = "antre", "sedang diproses", "selesai", "gagal"
+IN_PROGRESS = (QUEUED, RUNNING)
+
+
+@dataclass(frozen=True)
+class Job:
+    """Satu CV yang diambil worker dari antrean."""
+
+    kandidat_id: int
+    lowongan_id: str
+    sumber: str
+    nama_file: str
+    data: bytes = field(repr=False)
+    percobaan: int  # termasuk pengambilan ini (mulai 1)
 
 
 class Repository(Protocol):
@@ -29,8 +44,13 @@ class Repository(Protocol):
 
     def get_criteria(self, lowongan_id: str) -> Criteria | None: ...
     def find_candidate(self, lowongan_id: str, file_sha256: str) -> tuple[int, str] | None: ...
-    def create_candidate(self, lowongan_id: str, sumber: str, file_sha256: str) -> int: ...
-    def restart_candidate(self, kandidat_id: int, sumber: str) -> None: ...
+    def enqueue(self, lowongan_id: str, sumber: str, file_sha256: str, data: bytes,
+                nama_file: str) -> int: ...  # fmt: skip
+    def resubmit(self, kandidat_id: int, sumber: str, data: bytes, nama_file: str) -> None: ...
+    def claim_job(self, worker: str) -> Job | None: ...
+    def requeue_job(self, kandidat_id: int, delay_seconds: float, note: str) -> None: ...
+    def recover_stale(self, older_than_seconds: float) -> int: ...
+    def job_status(self, kandidat_id: int) -> dict | None: ...
     def save_success(self, kandidat_id: int, nama_file: str, result: PipelineResult) -> None: ...
     def save_failure(self, kandidat_id: int, error: str, steps: list[StepLog]) -> None: ...
     def save_steps(self, kandidat_id: int, steps: list[StepLog]) -> None: ...
@@ -147,32 +167,106 @@ class PostgresRepository:
             ).fetchone()
         return (row["id"], row["status"]) if row else None
 
-    def create_candidate(self, lowongan_id: str, sumber: str, file_sha256: str) -> int:
-        """Buat kandidat baru berstatus 'diproses'. Gagal bila hash sudah ada (UNIQUE)."""
-        with self._connect() as conn:
+    # ------------------------------------------------------------ antrean
+
+    def enqueue(
+        self, lowongan_id: str, sumber: str, file_sha256: str, data: bytes, nama_file: str
+    ) -> int:
+        """Kandidat baru berstatus 'antre' beserta berkasnya, dalam satu transaksi.
+        Gagal bila hash sudah ada (UNIQUE lowongan + hash)."""
+        with self._connect() as conn, conn.transaction():
             row = conn.execute(
-                "INSERT INTO kandidat (lowongan_id, sumber, file_sha256) VALUES (%s, %s, %s) "
-                "RETURNING id",
+                "INSERT INTO kandidat (lowongan_id, sumber, file_sha256, status) "
+                "VALUES (%s, %s, %s, 'antre') RETURNING id",
                 (lowongan_id, sumber, file_sha256),
             ).fetchone()
+            conn.execute(
+                f"INSERT INTO {QUEUE_TABLE} (kandidat_id, berkas, nama_file) VALUES (%s, %s, %s)",
+                (row["id"], data, nama_file),
+            )
         return int(row["id"])
 
-    def restart_candidate(self, kandidat_id: int, sumber: str) -> None:
-        """Proses ulang kandidat yang sebelumnya gagal."""
-        with self._connect() as conn:
+    def resubmit(self, kandidat_id: int, sumber: str, data: bytes, nama_file: str) -> None:
+        """Masukkan ulang kandidat yang sebelumnya gagal ke antrean."""
+        with self._connect() as conn, conn.transaction():
             conn.execute(
-                "UPDATE kandidat SET status = 'diproses', error = NULL, sumber = %s, "
+                "UPDATE kandidat SET status = 'antre', error = NULL, sumber = %s, "
                 "diterima_pada = now() WHERE id = %s",
                 (sumber, kandidat_id),
             )
+            conn.execute(
+                f"INSERT INTO {QUEUE_TABLE} (kandidat_id, berkas, nama_file) VALUES (%s, %s, %s) "
+                "ON CONFLICT (kandidat_id) DO UPDATE SET berkas = EXCLUDED.berkas, "
+                "nama_file = EXCLUDED.nama_file, percobaan = 0, tersedia_pada = now(), "
+                "diambil_pada = NULL, worker = NULL",
+                (kandidat_id, data, nama_file),
+            )
+
+    def claim_job(self, worker: str) -> Job | None:
+        """Ambil satu CV yang siap (FOR UPDATE SKIP LOCKED) dan tandai 'sedang diproses'."""
+        with self._connect() as conn, conn.transaction():
+            row = conn.execute(_CLAIM_SQL, (worker,)).fetchone()
+            if row is None:
+                return None
+            info = conn.execute(
+                "UPDATE kandidat SET status = 'sedang diproses' WHERE id = %s "
+                "RETURNING lowongan_id, sumber",
+                (row["kandidat_id"],),
+            ).fetchone()
+        return Job(int(row["kandidat_id"]), info["lowongan_id"], info["sumber"],
+                   row["nama_file"], bytes(row["berkas"]), int(row["percobaan"]))  # fmt: skip
+
+    def requeue_job(self, kandidat_id: int, delay_seconds: float, note: str) -> None:
+        """Kembalikan CV ke antrean; baru boleh diambil lagi setelah `delay_seconds`."""
+        with self._connect() as conn, conn.transaction():
+            conn.execute(
+                f"UPDATE {QUEUE_TABLE} SET diambil_pada = NULL, worker = NULL, "
+                "tersedia_pada = now() + make_interval(secs => %s) WHERE kandidat_id = %s",
+                (delay_seconds, kandidat_id),
+            )
+            conn.execute(
+                "UPDATE kandidat SET status = 'antre', error = %s WHERE id = %s",
+                (note[:1000], kandidat_id),
+            )
+
+    def recover_stale(self, older_than_seconds: float) -> int:
+        """Saat start: CV 'sedang diproses' yang macet lebih lama dari batas dikembalikan ke
+        antrean. Kandidat 'sedang diproses' tanpa berkas di antrean (sisa pemrosesan sinkron
+        lama) ditandai gagal supaya bisa dikirim ulang. Kembalikan jumlah yang diantrekan."""
+        with self._connect() as conn, conn.transaction():
+            rows = conn.execute(
+                f"UPDATE {QUEUE_TABLE} SET diambil_pada = NULL, worker = NULL "
+                "WHERE diambil_pada < now() - make_interval(secs => %s) RETURNING kandidat_id",
+                (older_than_seconds,),
+            ).fetchall()
+            ids = [r["kandidat_id"] for r in rows]
+            conn.execute(
+                "UPDATE kandidat SET status = 'antre', "
+                "error = 'dikembalikan ke antrean setelah restart' WHERE id = ANY(%s)",
+                (ids,),
+            )
+            conn.execute(
+                "UPDATE kandidat k SET status = 'gagal', error = 'terputus saat restart; "
+                "kirim ulang berkasnya' WHERE k.status = 'sedang diproses' AND NOT EXISTS "
+                f"(SELECT 1 FROM {QUEUE_TABLE} a WHERE a.kandidat_id = k.id)"
+            )
+        return len(ids)
+
+    def job_status(self, kandidat_id: int) -> dict | None:
+        """Status satu kandidat untuk GET /kandidat/{id}/status (tanpa data pribadi)."""
+        with self._connect() as conn:
+            row = conn.execute(_STATUS_SQL, (kandidat_id,)).fetchone()
+        return _number(row) if row else None
 
     def save_failure(self, kandidat_id: int, error: str, steps: list[StepLog]) -> None:
-        """Tandai gagal dan simpan jejak langkah sampai titik gagal."""
-        with self._connect() as conn:
+        """Tandai gagal (permanen), simpan jejak sampai titik gagal, dan keluarkan dari
+        antrean, dalam satu transaksi."""
+        with self._connect() as conn, conn.transaction():
             conn.execute(
                 "UPDATE kandidat SET status = 'gagal', error = %s WHERE id = %s",
                 (error[:1000], kandidat_id),
             )
+            conn.execute(f"DELETE FROM {QUEUE_TABLE} WHERE kandidat_id = %s", (kandidat_id,))
             _insert_steps(conn, kandidat_id, steps)
 
     def save_steps(self, kandidat_id: int, steps: list[StepLog]) -> None:
@@ -231,9 +325,11 @@ class PostgresRepository:
         return row is not None
 
     def save_success(self, kandidat_id: int, nama_file: str, result: PipelineResult) -> None:
-        """Simpan semua hasil dalam satu transaksi."""
+        """Simpan semua hasil dan keluarkan dari antrean, dalam satu transaksi (sehingga CV
+        yang sudah selesai tidak pernah diproses ulang setelah restart)."""
         rows = result_rows(nama_file, result)
         with self._connect() as conn, conn.transaction():
+            conn.execute(f"DELETE FROM {QUEUE_TABLE} WHERE kandidat_id = %s", (kandidat_id,))
             for table in RESULT_TABLES:
                 conn.execute(f"DELETE FROM {table} WHERE kandidat_id = %s", (kandidat_id,))
                 _insert_row(conn, table, kandidat_id, rows[table])
@@ -308,9 +404,10 @@ class PostgresRepository:
 _LIST_SQL = """
 SELECT k.id, k.lowongan_id, k.sumber, k.diterima_pada, k.status, k.error, k.bahasa_cv,
        e.layout, p.nama, s.total, s.kategori, s.tanda, s.gerbang, s.alasan,
-       row_to_json(d) AS keputusan
+       row_to_json(d) AS keputusan, a.percobaan, a.tersedia_pada, a.worker
 FROM kandidat k
 LEFT JOIN pribadi.data_pribadi p ON p.kandidat_id = k.id
+LEFT JOIN pribadi.antrean a ON a.kandidat_id = k.id
 LEFT JOIN ekstraksi e ON e.kandidat_id = k.id
 LEFT JOIN skor s ON s.kandidat_id = k.id
 LEFT JOIN LATERAL (
@@ -318,6 +415,29 @@ LEFT JOIN LATERAL (
     WHERE h.kandidat_id = k.id ORDER BY h.dibuat_pada DESC, h.id DESC LIMIT 1
 ) d ON true
 ORDER BY k.id
+"""
+
+
+_CLAIM_SQL = f"""
+WITH siap AS (
+    SELECT kandidat_id FROM {QUEUE_TABLE}
+    WHERE diambil_pada IS NULL AND tersedia_pada <= now()
+    ORDER BY tersedia_pada, kandidat_id
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE {QUEUE_TABLE} a SET diambil_pada = now(), worker = %s, percobaan = a.percobaan + 1
+FROM siap WHERE a.kandidat_id = siap.kandidat_id
+RETURNING a.kandidat_id, a.berkas, a.nama_file, a.percobaan
+"""
+
+_STATUS_SQL = f"""
+SELECT k.id AS kandidat_id, k.status, k.error, a.percobaan, a.tersedia_pada,
+       s.total, s.kategori, s.tanda
+FROM kandidat k
+LEFT JOIN {QUEUE_TABLE} a ON a.kandidat_id = k.id
+LEFT JOIN skor s ON s.kandidat_id = k.id
+WHERE k.id = %s
 """
 
 

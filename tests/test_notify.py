@@ -27,7 +27,7 @@ from screening.notify import (
     success_notice,
 )
 from tests.memory_repo import MemoryRepo
-from tests.test_api import KEY, FakeEmbedder, ScriptedClient, make_pdf, post
+from tests.test_api import KEY, FakeEmbedder, ScriptedClient, make_pdf, submit
 from tests.test_assess import CV
 
 SECRET = "SECtest-rahasia"
@@ -250,9 +250,8 @@ def ingest_with(dingtalk):
 def test_ingest_sends_notification_without_contacts(ingest_with, dingtalk) -> None:
     repo, client = ingest_with(dingtalk.url)
     with client:
-        response = post(client, make_pdf(CONTACT_CV))
+        assert submit(client, make_pdf(CONTACT_CV))["status"] == "selesai"
         client.app.state.notifications.drain()
-    assert response.status_code == 200
     [request] = dingtalk.requests
     text = json.dumps(request["body"], ensure_ascii=False)
     assert "Rina Kartika" in text and "/kandidat/1" in text
@@ -266,11 +265,11 @@ def test_send_failure_does_not_fail_ingest(ingest_with) -> None:
     repo, client = ingest_with(server.url)
     try:
         with client:
-            response = post(client, make_pdf(CV))
+            body = submit(client, make_pdf(CV))
             client.app.state.notifications.drain()
     finally:
         server.close()
-    assert response.status_code == 200 and repo.candidates[1]["status"] == "selesai"
+    assert body["status"] == "selesai" and repo.candidates[1]["status"] == "selesai"
     last = repo.steps[1][-1]
     assert (last.langkah, last.status, last.catatan) == ("notifikasi", "gagal", "gagal: HTTP 503")
 
@@ -278,9 +277,9 @@ def test_send_failure_does_not_fail_ingest(ingest_with) -> None:
 def test_pipeline_failure_is_notified(ingest_with, dingtalk) -> None:
     repo, client = ingest_with(dingtalk.url)
     with client:
-        response = post(client, b"%PDF-1.4 rusak")
+        body = submit(client, b"%PDF-1.4 rusak")
         client.app.state.notifications.drain()
-    assert response.status_code == 422
+    assert body["status"] == "gagal" and body["alasan"] == "berkas bukan PDF/DOCX yang bisa dibaca"
     [request] = dingtalk.requests
     text = request["body"]["markdown"]["text"]
     assert "Gagal diproses" in text and "berkas bukan PDF/DOCX yang bisa dibaca" in text
@@ -305,52 +304,30 @@ def notify_steps(repo: MemoryRepo, kandidat_id: int = 1) -> list[tuple[str, str]
             if s.langkah == "notifikasi_gagal"]  # fmt: skip
 
 
-def test_429_notified_only_on_last_attempt(quota_app, dingtalk) -> None:
-    client, repo, _ = quota_app
-    pdf = make_pdf(CV)
-    for attempt in (1, 2):
-        assert post(client, pdf, percobaan=attempt, maks_percobaan=3).status_code == 429
-        client.app.state.notifications.drain()
-        assert dingtalk.requests == []
-    assert post(client, pdf, percobaan=3, maks_percobaan=3).status_code == 429
-    client.app.state.notifications.drain()
-    [request] = dingtalk.requests
-    assert "kuota LLM habis" in request["body"]["markdown"]["text"]
-    assert [status for status, _ in notify_steps(repo)] == ["dilewati", "dilewati", "ok"]
-    assert notify_steps(repo)[0][1].startswith("429 pada percobaan 1/3")
-
-
-def test_429_without_attempt_fields_counts_as_last(quota_app, dingtalk) -> None:
-    client, _, _ = quota_app
-    assert post(client, make_pdf(CV)).status_code == 429
-    client.app.state.notifications.drain()
-    assert len(dingtalk.requests) == 1
-
-
 def test_failure_notified_at_most_once_per_candidate(quota_app, dingtalk) -> None:
     client, repo, _ = quota_app
     pdf = make_pdf(CV)
-    for _ in range(3):  # 429 berulang, tiap kiriman dianggap percobaan terakhir
-        assert post(client, pdf).status_code == 429
+    for _ in range(3):  # gagal, dikirim ulang, gagal lagi
+        assert submit(client, pdf)["status"] == "gagal"
     client.app.state.notifications.drain()
     assert len(dingtalk.requests) == 1
     assert [status for status, _ in notify_steps(repo)] == ["ok", "dilewati", "dilewati"]
     assert notify_steps(repo)[-1][1] == "sudah pernah dikirim"
 
 
-def test_broken_pdf_notified_immediately_even_on_first_attempt(quota_app, dingtalk) -> None:
+def test_broken_pdf_notified_once_processed(quota_app, dingtalk) -> None:
     client, _, _ = quota_app
-    response = post(client, b"%PDF-1.4 rusak", percobaan=1, maks_percobaan=3)
+    assert submit(client, b"%PDF-1.4 rusak")["status"] == "gagal"
     client.app.state.notifications.drain()
-    assert response.status_code == 422 and len(dingtalk.requests) == 1
+    assert len(dingtalk.requests) == 1
 
 
 def test_success_after_notified_failure_is_still_notified(quota_app, dingtalk) -> None:
     client, repo, flags = quota_app
     pdf = make_pdf(CV)
-    assert post(client, pdf).status_code == 429
+    assert submit(client, pdf)["status"] == "gagal"
     flags["quota"] = False
-    assert post(client, pdf).status_code == 200
+    assert submit(client, pdf)["status"] == "selesai"
     client.app.state.notifications.drain()
     titles = [r["body"]["markdown"]["title"] for r in dingtalk.requests]
     assert (
@@ -358,13 +335,6 @@ def test_success_after_notified_failure_is_still_notified(quota_app, dingtalk) -
         and titles[0].startswith("CV gagal diproses: ")
         and "Rina Kartika" in titles[1]
     )
-
-
-@pytest.mark.parametrize(("attempt", "maximum"), [(0, 3), (4, 3), (1, 11), (-1, 1)])
-def test_invalid_attempt_fields_rejected(quota_app, attempt: int, maximum: int) -> None:
-    client, repo, _ = quota_app
-    response = post(client, make_pdf(CV), percobaan=attempt, maks_percobaan=maximum)
-    assert response.status_code == 422 and repo.candidates == {}
 
 
 # ---------------------------------------------------------------- judul dan baris pesan
@@ -402,7 +372,7 @@ def test_ingest_message_carries_top_interview_questions(ingest_with, dingtalk) -
 
     repo, client = ingest_with(dingtalk.url)
     with client:
-        assert post(client, make_pdf(CONTACT_CV)).status_code == 200
+        assert submit(client, make_pdf(CONTACT_CV))["status"] == "selesai"
         client.app.state.notifications.drain()
     detail = repo.get_candidate(1)
     jobs = jobs_from_stored(detail["ekstraksi"], detail["penilaian"])

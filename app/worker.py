@@ -1,0 +1,197 @@
+"""Worker antrean: memproses CV yang sudah diterima /ingest (PRD 3, sejak batch E).
+
+/ingest hanya memeriksa (API key, format, lowongan, duplikat), menyimpan berkas di
+antrean Postgres, lalu menjawab 202. Worker (thread di proses app, sebanyak
+WORKER_COUNT) mengambil CV satu per satu dengan SELECT ... FOR UPDATE SKIP LOCKED
+(screening/db.py), menjalankan pipeline, menyimpan hasil, mengirim notifikasi, dan
+untuk sumber folder memindahkan berkas ke diproses/ atau gagal/.
+
+`process_job` tidak pernah melempar: setiap kegagalan disimpan sebagai status kandidat.
+Bila app mati di tengah proses, CV tetap 'sedang diproses' di antrean dan dikembalikan
+ke antrean saat start berikutnya (`Repository.recover_stale`).
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+from app.inbox import InboxFileError, move_file
+from app.views import display_name
+from screening.db import Job
+from screening.extract import DeadlineExceededError, QuotaExceededError
+from screening.interview import jobs_from_result, suggest_questions, top_questions
+from screening.notify import NotificationQueue, failure_notice, success_notice
+from screening.pipeline import (
+    InvalidPdfError,
+    NeedsOcrError,
+    PipelineContext,
+    PipelineResult,
+    StepLog,
+    StepRecorder,
+    UnsupportedFormatError,
+    run_pipeline,
+)
+
+if TYPE_CHECKING:
+    from app.main import AppState
+
+log = logging.getLogger(__name__)
+
+IDLE_SECONDS = 2.0  # jeda memeriksa antrean bila kosong (dibangunkan lebih cepat oleh /ingest)
+
+FAILURE_REASONS: dict[str, str] = {
+    QuotaExceededError.__name__: "kuota LLM habis (429)",
+    DeadlineExceededError.__name__: "melebihi batas waktu pemrosesan",
+    NeedsOcrError.__name__: "PDF tanpa teks yang terbaca, juga lewat OCR",
+    UnsupportedFormatError.__name__: "format berkas tidak didukung (hanya PDF atau DOCX)",
+    InvalidPdfError.__name__: "berkas bukan PDF/DOCX yang bisa dibaca",
+}
+INTERNAL_REASON = "kesalahan internal; lihat jejak langkah di dashboard"
+
+
+def failure_reason(error: str | None) -> str | None:
+    """Alasan gagal untuk HR/n8n dari kolom error ("NamaKelas: pesan"), tanpa pesan teknis
+    (pesan teknis bisa memuat isi CV)."""
+    if not error:
+        return None
+    return FAILURE_REASONS.get(error.split(":", 1)[0], INTERNAL_REASON)
+
+
+class WorkerPool:
+    """Sejumlah thread yang mengambil dan memproses CV dari antrean."""
+
+    def __init__(
+        self, claim: Callable[[str], Job | None], process: Callable[[Job], None], count: int,
+        idle_seconds: float = IDLE_SECONDS,
+    ) -> None:  # fmt: skip
+        self._claim, self._process, self.count = claim, process, count
+        self._idle = idle_seconds
+        self._wake, self._stop = threading.Event(), threading.Event()
+        self._threads: list[threading.Thread] = []
+
+    def start(self) -> None:
+        """Jalankan `count` thread worker (0 = tidak ada; dipakai test)."""
+        for i in range(self.count):
+            thread = threading.Thread(target=self._loop, args=(f"worker-{i + 1}",), daemon=True)
+            thread.start()
+            self._threads.append(thread)
+
+    def wake(self) -> None:
+        """Bangunkan worker yang sedang menunggu (dipanggil setelah CV masuk antrean)."""
+        self._wake.set()
+
+    def stop(self, timeout: float = 30.0) -> None:
+        """Hentikan thread setelah CV yang sedang diproses selesai."""
+        self._stop.set()
+        self._wake.set()
+        for thread in self._threads:
+            thread.join(timeout)
+
+    def run_once(self, name: str) -> bool:
+        """Ambil dan proses satu CV. False bila tidak ada CV yang siap."""
+        job = self._claim(name)
+        if job is None:
+            return False
+        self._process(job)
+        return True
+
+    def run_until_empty(self, name: str = "worker-uji") -> int:
+        """Proses semua CV yang siap di thread pemanggil (test). Kembalikan jumlahnya."""
+        done = 0
+        while self.run_once(name):
+            done += 1
+        return done
+
+    def _loop(self, name: str) -> None:
+        while not self._stop.is_set():
+            try:
+                worked = self.run_once(name)
+            except Exception:  # mis. database sesaat tidak bisa dihubungi
+                log.exception("%s: gagal mengambil CV dari antrean", name)
+                worked = False
+            if not worked:
+                self._wake.wait(self._idle)
+                self._wake.clear()
+
+
+def process_job(state: AppState, notifications: NotificationQueue, job: Job) -> None:
+    """Jalankan pipeline untuk satu CV dari antrean dan simpan hasil atau kegagalannya."""
+    criteria = state.repo.get_criteria(job.lowongan_id)
+    deadline = time.monotonic() + state.pipeline_timeout
+    rec = StepRecorder(deadline)
+    try:
+        if criteria is None:
+            raise RuntimeError(f"lowongan '{job.lowongan_id}' tidak dikenal")
+        ctx = PipelineContext(
+            criteria, lambda: state.client_factory(deadline), state.embedder, state.cache_dir,
+            _stem(job.nama_file), deadline=deadline, ocr=state.ocr,
+        )  # fmt: skip
+        result = run_pipeline(job.data, ctx, rec)
+    except Exception as exc:
+        _fail(state, notifications, job, rec.steps, exc, criteria.lowongan if criteria else "")
+        return
+    _succeed(state, notifications, job, rec.steps, result, ctx)
+
+
+def _succeed(
+    state: AppState, notifications: NotificationQueue, job: Job, steps: list[StepLog],
+    result: PipelineResult, ctx: PipelineContext,
+) -> None:  # fmt: skip
+    state.repo.save_success(job.kandidat_id, job.nama_file, result)
+    state.repo.save_steps(job.kandidat_id, [*steps, *_move_inbox_file(state, job, "diproses")])
+    score = result.score
+    jobs = jobs_from_result(result.extraction.data.experiences,
+                            [x.label for x in result.assessment.labels])  # fmt: skip
+    names = {k.id: k.nama for k in ctx.criteria.kompetensi}
+    values = {c.id: c.nilai for c in result.assessment.competencies}
+    questions = top_questions(suggest_questions(score.flags, jobs, names, values))
+    notifications.submit(job.kandidat_id, success_notice(
+        job.kandidat_id, display_name(result.masked.found.names), ctx.criteria.lowongan,
+        score.total, score.category, score.flags, score.reasons, questions,
+    ))  # fmt: skip
+
+
+def _fail(
+    state: AppState, notifications: NotificationQueue, job: Job, steps: list[StepLog],
+    exc: Exception, vacancy: str,
+) -> None:  # fmt: skip
+    if not isinstance(exc, FAILURE_TUPLE):
+        log.exception("pipeline gagal untuk kandidat %s", job.kandidat_id, exc_info=exc)
+    error = f"{type(exc).__name__}: {exc}"
+    moved = _move_inbox_file(state, job, "gagal")
+    state.repo.save_failure(job.kandidat_id, error, [*steps, *moved])
+    reason = failure_reason(error) or INTERNAL_REASON
+    notice = failure_notice(job.kandidat_id, job.nama_file, vacancy, reason)
+    notifications.submit(job.kandidat_id, notice)
+
+
+FAILURE_TUPLE = (QuotaExceededError, DeadlineExceededError, NeedsOcrError, InvalidPdfError)
+
+
+def _move_inbox_file(state: AppState, job: Job, target: str) -> list[StepLog]:
+    """CV dari folder dipindah ke diproses/ atau gagal/ oleh worker (bukan n8n)."""
+    if job.sumber != "folder" or state.inbox_dir is None:
+        return []
+    started = time.perf_counter()
+    try:
+        moved = move_file(state.inbox_dir, job.lowongan_id, job.nama_file, target)
+    except (InboxFileError, FileNotFoundError, OSError) as exc:
+        note = "berkas tidak ada di inbox" if isinstance(exc, FileNotFoundError) else str(exc)
+        return [StepLog("pindah_berkas", "gagal", _since(started), catatan=note[:200])]
+    return [StepLog("pindah_berkas", "ok", _since(started),
+                    catatan=f"ke {target}/" + (" (nama diberi nomor)" if moved.name !=
+                                                job.nama_file else ""))]  # fmt: skip
+
+
+def _since(started: float) -> float:
+    return round(time.perf_counter() - started, 2)
+
+
+def _stem(name: str) -> str:
+    from pathlib import Path
+
+    return Path(name or "cv").stem

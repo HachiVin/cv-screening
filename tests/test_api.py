@@ -69,6 +69,20 @@ def post(client: TestClient, pdf: bytes, key: str | None = KEY, **form) -> objec
                        headers=headers)  # fmt: skip
 
 
+def submit(client: TestClient, pdf: bytes, **form) -> dict:
+    """Kirim CV (harus 202), proses antrean di thread test, kembalikan status akhirnya."""
+    response = post(client, pdf, **form)
+    assert response.status_code == 202, response.text
+    client.app.state.workers.run_until_empty()
+    return status(client, response.json()["kandidat_id"])
+
+
+def status(client: TestClient, kandidat_id: int) -> dict:
+    response = client.get(f"/kandidat/{kandidat_id}/status", headers={"X-API-Key": KEY})
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
 def test_health(setup) -> None:
     client, *_ = setup
     assert client.get("/health").json() == {"status": "ok", "database": True, "embedding": True}
@@ -84,9 +98,14 @@ def test_ingest_requires_api_key(setup, key) -> None:
 def test_ingest_runs_pipeline_and_stores_personal_data_separately(setup) -> None:
     client, repo, *_ = setup
     response = post(client, make_pdf(CV))
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["kandidat_id"] == 1 and body["kategori"] in ("Shortlist", "Perlu ditinjau")
+    assert response.status_code == 202, response.text
+    assert response.json() == {"kandidat_id": 1, "status": "antre"}
+    assert response.headers["location"] == "/kandidat/1/status"
+    assert status(client, 1)["status"] == "antre" and 1 not in repo.results  # belum diproses
+    assert client.app.state.workers.run_until_empty() == 1
+    body = status(client, 1)
+    assert body["status"] == "selesai" and body["kategori"] in ("Shortlist", "Perlu ditinjau")
+    assert 1 not in repo.queue  # berkas keluar dari antrean bersama penyimpanan hasil
     result = repo.results[1]
     assert "rina@gmail.com" in repo.personal[1]["email"]
     assert "Rina" not in result.masked.masked_text and "rina@" not in result.masked.masked_text
@@ -103,7 +122,11 @@ def test_ingest_runs_pipeline_and_stores_personal_data_separately(setup) -> None
 def test_duplicate_file_is_rejected_without_llm_call(setup) -> None:
     client, repo, *_ = setup
     pdf = make_pdf(CV)
-    assert post(client, pdf).status_code == 200
+    queued = post(client, pdf)
+    assert queued.status_code == 202
+    again = post(client, pdf)  # masih di antrean: tetap 409
+    assert again.status_code == 409 and again.json()["detail"]["status"] == "antre"
+    client.app.state.workers.run_until_empty()
     calls = ScriptedClient.calls
     second = post(client, pdf, sumber="folder")
     assert second.status_code == 409
@@ -111,41 +134,52 @@ def test_duplicate_file_is_rejected_without_llm_call(setup) -> None:
     assert ScriptedClient.calls == calls and len(repo.candidates) == 1
 
 
-def test_quota_error_returns_429_and_failed_candidate_can_be_retried(setup) -> None:
-    client, repo, flags, _ = setup
-    flags["quota"] = True
-    pdf = make_pdf(CV)
-    first = post(client, pdf)
-    assert first.status_code == 429 and first.headers["retry-after"] == "30"
-    assert repo.candidates[1]["status"] == "gagal"
-    client.app.state.notifications.drain()
-    failed = [s for s in repo.steps[1] if s.status == "gagal"]
-    assert [s.langkah for s in failed] == ["ekstraksi"]
-    assert repo.steps[1][-1].langkah == "notifikasi_gagal"
-    flags["quota"] = False
-    assert post(client, pdf).status_code == 200
-    assert repo.candidates[1]["status"] == "selesai" and len(repo.candidates) == 1
-
-
-def test_deadline_exceeded_returns_504(setup) -> None:
+def test_failed_candidate_can_be_resubmitted(setup) -> None:
     client, repo, _, state = setup
     state.pipeline_timeout = 0
-    assert post(client, make_pdf(CV)).status_code == 504
-    assert repo.candidates[1]["status"] == "gagal"
+    pdf = make_pdf(CV)
+    first = submit(client, pdf)
+    assert first == {"kandidat_id": 1, "status": "gagal",
+                     "alasan": "melebihi batas waktu pemrosesan"}  # fmt: skip
+    client.app.state.notifications.drain()
+    assert repo.steps[1][-1].langkah == "notifikasi_gagal"
+    assert 1 not in repo.queue  # gagal permanen: berkas dihapus dari antrean
+    state.pipeline_timeout = 60
+    assert submit(client, pdf)["status"] == "selesai" and len(repo.candidates) == 1
 
 
 @pytest.mark.parametrize(
-    ("form", "pdf", "status"),
+    ("form", "pdf", "code"),
     [
         ({"lowongan_id": "tidak_ada"}, True, 404),
         ({"sumber": "email"}, True, 422),
         ({}, False, 422),
     ],
 )
-def test_ingest_rejects_bad_input(setup, form, pdf, status) -> None:
-    client, *_ = setup
+def test_ingest_rejects_bad_input_without_queueing(setup, form, pdf, code) -> None:
+    client, repo, *_ = setup
     content = make_pdf(CV) if pdf else b"bukan pdf"
-    assert post(client, content, **form).status_code == status
+    assert post(client, content, **form).status_code == code
+    assert repo.candidates == {} and repo.queue == {}
+
+
+def test_status_requires_api_key_and_known_candidate(setup) -> None:
+    client, *_ = setup
+    assert client.get("/kandidat/1/status").status_code == 401
+    assert client.get("/kandidat/9/status", headers={"X-API-Key": KEY}).status_code == 404
+
+
+def test_queue_survives_restart_and_stale_job_is_requeued(setup) -> None:
+    """CV yang diambil worker lalu app mati: start berikutnya mengembalikannya ke antrean."""
+    client, repo, _, state = setup
+    post(client, make_pdf(CV))
+    job = repo.claim_job("worker-mati")  # diambil, tetapi tidak pernah selesai
+    assert job is not None and repo.candidates[1]["status"] == "sedang diproses"
+    repo.advance(state.pipeline_timeout + 61)
+    with TestClient(create_app(state)) as restarted:  # startup: recover_stale
+        assert status(restarted, 1)["status"] == "antre"
+        assert restarted.app.state.workers.run_until_empty() == 1
+        assert status(restarted, 1)["status"] == "selesai"
 
 
 def test_criteria_file_is_valid_json() -> None:
@@ -156,9 +190,7 @@ def test_criteria_file_is_valid_json() -> None:
 def test_cv_without_detectable_name_gets_flag(setup) -> None:
     client, *_ = setup
     text = "PROFILE\nrina.k@gmail.com\n" + "Drafter yang membuat gambar kerja di PT Rekaan.\n" * 8
-    response = post(client, make_pdf(text))
-    assert response.status_code == 200, response.text
-    assert "nama tidak terdeteksi" in response.json()["tanda"]
+    assert "nama tidak terdeteksi" in submit(client, make_pdf(text))["tanda"]
 
 
 def test_ocr_pages_get_flag_and_trace_note(setup) -> None:
@@ -172,6 +204,4 @@ def test_ocr_pages_get_flag_and_trace_note(setup) -> None:
     with pymupdf.open() as doc:
         doc.new_page().insert_image(pymupdf.Rect(50, 50, 300, 300), pixmap=pix)
         pdf = doc.tobytes()
-    response = post(client, pdf)
-    assert response.status_code == 200, response.text
-    assert "dibaca lewat OCR, perlu dicek (halaman 1)" in response.json()["tanda"]
+    assert "dibaca lewat OCR, perlu dicek (halaman 1)" in submit(client, pdf)["tanda"]

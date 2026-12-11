@@ -7,9 +7,10 @@ lalu dibulatkan lewat JSON supaya bentuknya sama dengan hasil kolom json/jsonb.
 from __future__ import annotations
 
 import json
+import threading
 from datetime import UTC, datetime, timedelta
 
-from screening.db import PERSONAL_TABLE, result_rows
+from screening.db import PERSONAL_TABLE, Job, result_rows
 from screening.pipeline import PipelineResult, StepLog
 from screening.schema import Criteria, load_criteria
 
@@ -27,6 +28,8 @@ class MemoryRepo:
         self.steps: dict[int, list[StepLog]] = {}
         self.decisions: list[dict] = []
         self.deletions: list[dict] = []  # audit_hapus
+        self.queue: dict[int, dict] = {}  # pribadi.antrean
+        self._lock = threading.Lock()  # meniru FOR UPDATE SKIP LOCKED antar-thread
         self._clock = datetime(2026, 12, 10, 1, 0, tzinfo=UTC)
 
     def _now(self) -> datetime:
@@ -45,16 +48,88 @@ class MemoryRepo:
                 return cid, c["status"]
         return None
 
-    def create_candidate(self, lowongan_id: str, sumber: str, file_sha256: str) -> int:
-        cid = max([*self.candidates, *(d["kandidat_id"] for d in self.deletions), 0]) + 1
-        self.candidates[cid] = {
-            "id": cid, "lowongan_id": lowongan_id, "sumber": sumber, "file_sha256": file_sha256,
-            "diterima_pada": self._now(), "status": "diproses", "error": None, "bahasa_cv": None,
-        }  # fmt: skip
+    def enqueue(self, lowongan_id: str, sumber: str, file_sha256: str, data: bytes,
+                nama_file: str) -> int:  # fmt: skip
+        with self._lock:
+            if self.find_candidate(lowongan_id, file_sha256) is not None:
+                raise ValueError("duplicate key value violates unique constraint")
+            cid = max([*self.candidates, *(d["kandidat_id"] for d in self.deletions), 0]) + 1
+            self.candidates[cid] = {
+                "id": cid, "lowongan_id": lowongan_id, "sumber": sumber,
+                "file_sha256": file_sha256, "diterima_pada": self._now(), "status": "antre",
+                "error": None, "bahasa_cv": None,
+            }  # fmt: skip
+            self._put(cid, data, nama_file)
         return cid
 
-    def restart_candidate(self, kandidat_id: int, sumber: str) -> None:
-        self.candidates[kandidat_id].update(status="diproses", sumber=sumber, error=None)
+    def _put(self, cid: int, data: bytes, nama_file: str) -> None:
+        self.queue[cid] = {
+            "berkas": data,
+            "nama_file": nama_file,
+            "percobaan": 0,
+            "tersedia_pada": self._clock,
+            "diambil_pada": None,
+            "worker": None,
+        }
+
+    def resubmit(self, kandidat_id: int, sumber: str, data: bytes, nama_file: str) -> None:
+        with self._lock:
+            self.candidates[kandidat_id].update(status="antre", sumber=sumber, error=None)
+            self._put(kandidat_id, data, nama_file)
+
+    def claim_job(self, worker: str) -> Job | None:
+        with self._lock:
+            ready = sorted(
+                (q["tersedia_pada"], cid)
+                for cid, q in self.queue.items()
+                if q["diambil_pada"] is None and q["tersedia_pada"] <= self._clock
+            )
+            if not ready:
+                return None
+            cid = ready[0][1]
+            q = self.queue[cid]
+            q.update(diambil_pada=self._clock, worker=worker, percobaan=q["percobaan"] + 1)
+            cand = self.candidates[cid]
+            cand["status"] = "sedang diproses"
+        return Job(cid, cand["lowongan_id"], cand["sumber"], q["nama_file"], q["berkas"],
+                   q["percobaan"])  # fmt: skip
+
+    def requeue_job(self, kandidat_id: int, delay_seconds: float, note: str) -> None:
+        with self._lock:
+            self.queue[kandidat_id].update(
+                diambil_pada=None, worker=None,
+                tersedia_pada=self._clock + timedelta(seconds=delay_seconds),
+            )  # fmt: skip
+            self.candidates[kandidat_id].update(status="antre", error=note)
+
+    def advance(self, seconds: float) -> None:
+        """Majukan jam (test jeda Retry-After)."""
+        self._clock += timedelta(seconds=seconds)
+
+    def recover_stale(self, older_than_seconds: float) -> int:
+        limit = self._clock - timedelta(seconds=older_than_seconds)
+        ids = [cid for cid, q in self.queue.items()
+               if q["diambil_pada"] is not None and q["diambil_pada"] < limit]  # fmt: skip
+        for cid in ids:
+            self.queue[cid].update(diambil_pada=None, worker=None)
+            self.candidates[cid].update(
+                status="antre", error="dikembalikan ke antrean setelah restart"
+            )
+        for cid, cand in self.candidates.items():
+            if cand["status"] == "sedang diproses" and cid not in self.queue:
+                cand.update(status="gagal", error="terputus saat restart; kirim ulang berkasnya")
+        return len(ids)
+
+    def job_status(self, kandidat_id: int) -> dict | None:
+        cand = self.candidates.get(kandidat_id)
+        if cand is None:
+            return None
+        q = self.queue.get(kandidat_id) or {}
+        skor = self.rows.get(kandidat_id, {}).get("skor") or {}
+        return {"kandidat_id": kandidat_id, "status": cand["status"], "error": cand["error"],
+                "percobaan": q.get("percobaan"), "tersedia_pada": q.get("tersedia_pada"),
+                "total": skor.get("total"), "kategori": skor.get("kategori"),
+                "tanda": skor.get("tanda")}  # fmt: skip
 
     def save_success(self, kandidat_id: int, nama_file: str, result: PipelineResult) -> None:
         rows = json.loads(json.dumps(result_rows(nama_file, result), default=str))
@@ -62,9 +137,11 @@ class MemoryRepo:
         self.personal[kandidat_id] = rows[PERSONAL_TABLE]
         self.results[kandidat_id] = result
         self.candidates[kandidat_id].update(status="selesai", error=None, bahasa_cv=result.language)
+        self.queue.pop(kandidat_id, None)
 
     def save_failure(self, kandidat_id: int, error: str, steps: list[StepLog]) -> None:
         self.candidates[kandidat_id].update(status="gagal", error=error)
+        self.queue.pop(kandidat_id, None)
         self.steps.setdefault(kandidat_id, []).extend(steps)
 
     def save_steps(self, kandidat_id: int, steps: list[StepLog]) -> None:
@@ -89,6 +166,8 @@ class MemoryRepo:
                 "alasan": skor.get("alasan"),
                 "layout": (rows.get("ekstraksi") or {}).get("layout"),
                 "keputusan": _jsonish(history[-1]) if history else None,
+                **{k: (self.queue.get(cid) or {}).get(k)
+                   for k in ("percobaan", "tersedia_pada", "worker")},
             })  # fmt: skip
         return out
 
@@ -133,7 +212,7 @@ class MemoryRepo:
         cand = self.candidates.pop(kandidat_id, None)
         if cand is None:
             return False
-        for store in (self.rows, self.personal, self.results, self.steps):
+        for store in (self.rows, self.personal, self.results, self.steps, self.queue):
             store.pop(kandidat_id, None)
         self.decisions = [d for d in self.decisions if d["kandidat_id"] != kandidat_id]
         self.deletions.append({

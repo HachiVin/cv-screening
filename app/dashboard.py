@@ -16,6 +16,7 @@ from fastapi.templating import Jinja2Templates
 from app import views
 from app.audit import audit_view
 from app.auth import require_same_origin
+from screening.db import RUNNING
 from screening.deletion import delete_candidate_data
 
 router = APIRouter()
@@ -75,7 +76,7 @@ async def delete(request: Request, kandidat_id: int):
     target = _repo(request).deletion_target(kandidat_id)
     if target is None:
         raise HTTPException(404, "kandidat tidak ditemukan")
-    if target["status"] == "diproses":
+    if target["status"] == RUNNING:
         errors.append("Kandidat masih diproses. Coba lagi setelah selesai.")
     if errors:
         return _render_detail(request, kandidat_id, hapus_errors=errors, hapus_form=cleaned,

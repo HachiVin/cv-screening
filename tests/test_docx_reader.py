@@ -11,7 +11,7 @@ from lxml import etree
 
 from screening.docx_reader import DOC, DOCX, PDF, detect_format, read_docx_bytes
 from screening.pipeline import InvalidPdfError, UnsupportedFormatError, _read
-from tests.test_api import make_pdf, post
+from tests.test_api import make_pdf, post, submit
 from tests.test_assess import CV
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
@@ -127,8 +127,8 @@ def cv_as_docx(text: str) -> bytes:
 
 def test_ingest_docx_uses_same_pipeline(setup) -> None:
     client, repo, *_ = setup
-    pdf = post(client, make_pdf(CV)).json()
-    docx = post(client, cv_as_docx(CV)).json()
+    pdf = submit(client, make_pdf(CV))
+    docx = submit(client, cv_as_docx(CV))
     assert docx["kategori"] == pdf["kategori"] and docx["skor"] == pdf["skor"]
     steps = [s.langkah for s in repo.steps[docx["kandidat_id"]]]
     assert steps[:7] == ["baca_pdf", "samarkan", "deteksi_bahasa", "ekstraksi", "penilaian",
@@ -144,6 +144,7 @@ def test_ingest_docx_uses_same_pipeline(setup) -> None:
     ],
 )
 def test_ingest_rejects_doc_and_other_files(setup, data: bytes, pesan: str) -> None:
-    client, *_ = setup
+    client, repo, *_ = setup
     response = post(client, data)
     assert response.status_code == 422 and pesan in response.json()["detail"]["pesan"]
+    assert repo.queue == {}  # ditolak langsung, tidak masuk antrean

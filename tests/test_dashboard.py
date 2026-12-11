@@ -56,12 +56,12 @@ def app_client():
         ok = client.post("/ingest", headers={"X-API-Key": KEY},
                          data={"lowongan_id": "junior_architect", "sumber": "form"},
                          files={"file": ("cv.pdf", make_pdf(CV))})  # fmt: skip
-        assert ok.status_code == 200, ok.text
-        Client.quota = True
-        failed = client.post("/ingest", headers={"X-API-Key": KEY},
+        assert ok.status_code == 202, ok.text
+        broken = client.post("/ingest", headers={"X-API-Key": KEY},
                              data={"lowongan_id": "junior_architect", "sumber": "folder"},
-                             files={"file": ("cv2.pdf", make_pdf(CV + "\nTambahan"))})  # fmt: skip
-        assert failed.status_code == 429
+                             files={"file": ("cv2.pdf", b"%PDF-1.4 rusak")})  # fmt: skip
+        assert broken.status_code == 202  # rusak baru ketahuan di worker
+        assert client.app.state.workers.run_until_empty() == 2
         yield client, repo
 
 
@@ -71,7 +71,8 @@ def test_index_lists_candidates_and_failed_separately(app_client) -> None:
     assert page.status_code == 200
     html = page.text
     assert "Rina Kartika" in html and "/kandidat/1" in html
-    assert "Gagal / sedang diproses" in html and "QuotaExceededError" in html
+    assert "Gagal diproses" in html and "InvalidPdfError" in html
+    assert "Dalam antrean" not in html  # antrean kosong: tabelnya tidak tampil
     kategori = repo.list_candidates()[0]["kategori"]
     assert kategori in html
 
@@ -250,7 +251,7 @@ def test_health_open_and_ingest_uses_api_key_not_login(app_client) -> None:
     response = anonymous.post("/ingest", headers={"X-API-Key": KEY},
                               data={"lowongan_id": "junior_architect", "sumber": "form"},
                               files={"file": ("cv.pdf", make_pdf(CV))})  # fmt: skip
-    assert response.status_code == 200  # cukup API key, tanpa Basic Auth
+    assert response.status_code == 202  # cukup API key, tanpa Basic Auth
 
 
 @pytest.mark.parametrize(("user", "password"), [("", ""), ("hr", ""), ("", "sandi")])

@@ -113,8 +113,10 @@ def candidate_rows(
     done, other = [], []
     for row in rows:
         if row["status"] != "selesai":
+            available = row.get("tersedia_pada")
             other.append({**row, "nama_tampil": display_name(row.get("nama")),
-                          "masuk": to_wib(row["diterima_pada"])})  # fmt: skip
+                          "masuk": to_wib(row["diterima_pada"]),
+                          "tersedia": to_wib(available) if available else ""})  # fmt: skip
             continue
         kinds = {flag_kind(f) for f in row["tanda"]}
         if (kategori and row["kategori"] != kategori) or (tanda and tanda not in kinds):

@@ -60,13 +60,40 @@
   <p class="small muted">* Jumlah tanda tidak termasuk konfirmasi rutin (ketersediaan bergabung, soft skill) yang dimiliki semua kandidat.</p>
 </section>
 
-{% if lainnya %}
+{% set antrean = lainnya | selectattr('status', 'in', ['antre', 'sedang diproses']) | list %}
+{% set gagal = lainnya | selectattr('status', 'equalto', 'gagal') | list %}
+{% if antrean %}
 <section class="card">
-  <h2>Gagal / sedang diproses</h2>
+  <h2>Dalam antrean / sedang diproses</h2>
+  <table>
+    <thead><tr><th>ID</th><th>Sumber</th><th>Masuk (WIB)</th><th>Status</th>
+      <th class="num" title="Berapa kali sudah diambil worker">Percobaan</th>
+      <th title="Setelah kuota LLM habis (429), CV menunggu sesuai Retry-After">Diproses mulai (WIB)</th>
+      <th>Worker</th><th>Keterangan</th></tr></thead>
+    <tbody>
+    {% for k in antrean %}
+      <tr>
+        <td>{{ k.id }}</td><td>{{ k.sumber }}</td><td>{{ k.masuk }}</td>
+        <td>{{ badge(k.status) }}</td>
+        <td class="num">{{ k.percobaan if k.percobaan is not none else '-' }}</td>
+        <td>{{ k.tersedia if k.status == 'antre' and k.tersedia else '-' }}</td>
+        <td>{{ k.worker or '-' }}</td>
+        <td class="small">{{ k.error or '-' }}</td>
+      </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  <p class="small muted">Muat ulang halaman untuk melihat status terbaru.</p>
+</section>
+{% endif %}
+
+{% if gagal %}
+<section class="card">
+  <h2>Gagal diproses</h2>
   <table>
     <thead><tr><th>ID</th><th>Sumber</th><th>Masuk (WIB)</th><th>Status</th><th>Keterangan</th></tr></thead>
     <tbody>
-    {% for k in lainnya %}
+    {% for k in gagal %}
       <tr>
         <td><a href="/kandidat/{{ k.id }}">{{ k.id }}</a></td><td>{{ k.sumber }}</td><td>{{ k.masuk }}</td>
         <td>{{ badge(k.status) }}</td>

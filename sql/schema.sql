@@ -22,7 +22,8 @@ CREATE TABLE IF NOT EXISTS kandidat (
     sumber        text NOT NULL CHECK (sumber IN ('form', 'folder')),
     file_sha256   text NOT NULL,
     diterima_pada timestamptz NOT NULL DEFAULT now(),
-    status        text NOT NULL DEFAULT 'diproses' CHECK (status IN ('diproses', 'selesai', 'gagal')),
+    status        text NOT NULL DEFAULT 'antre'
+                  CHECK (status IN ('antre', 'sedang diproses', 'selesai', 'gagal')),
     error         text,
     UNIQUE (lowongan_id, file_sha256)
 );
@@ -131,3 +132,30 @@ CREATE TABLE IF NOT EXISTS audit_hapus (
     alasan        text NOT NULL CHECK (btrim(alasan) <> ''),
     jenis         text NOT NULL CHECK (jenis IN ('manual', 'retensi'))
 );
+
+-- Antrean pemrosesan (sejak batch E): /ingest hanya memeriksa dan menyimpan, worker yang
+-- memproses. Status kandidat: antre -> sedang diproses -> selesai | gagal. Database lama
+-- yang memakai status 'diproses' (pemrosesan sinkron) diubah ke 'sedang diproses'.
+ALTER TABLE kandidat DROP CONSTRAINT IF EXISTS kandidat_status_check;
+UPDATE kandidat SET status = 'sedang diproses' WHERE status = 'diproses';
+ALTER TABLE kandidat ADD CONSTRAINT kandidat_status_check
+    CHECK (status IN ('antre', 'sedang diproses', 'selesai', 'gagal'));
+ALTER TABLE kandidat ALTER COLUMN status SET DEFAULT 'antre';
+
+-- Berkas CV yang menunggu atau sedang diproses. Di skema `pribadi` karena memuat CV asli
+-- dan nama file. Baris dihapus dalam transaksi yang sama dengan penyimpanan hasil (selesai
+-- atau gagal permanen), jadi berkas tidak disimpan lebih lama dari yang perlu.
+-- Worker mengambil baris dengan SELECT ... FOR UPDATE SKIP LOCKED: dua worker tidak
+-- pernah mendapat CV yang sama, dan antrean tetap ada setelah restart.
+CREATE TABLE IF NOT EXISTS pribadi.antrean (
+    kandidat_id    bigint PRIMARY KEY REFERENCES kandidat(id) ON DELETE CASCADE,
+    berkas         bytea NOT NULL,
+    nama_file      text NOT NULL,
+    percobaan      int NOT NULL DEFAULT 0,          -- berapa kali sudah diambil worker
+    tersedia_pada  timestamptz NOT NULL DEFAULT now(),  -- jeda setelah 429 (Retry-After)
+    diambil_pada   timestamptz,                     -- NULL = menunggu di antrean
+    worker         text,
+    dibuat_pada    timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS antrean_siap ON pribadi.antrean (tersedia_pada, kandidat_id)
+    WHERE diambil_pada IS NULL;
