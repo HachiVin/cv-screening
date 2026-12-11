@@ -123,7 +123,7 @@ def test_csrf_required_on_every_post(app) -> None:
     )
     assert no_cookie.status_code == 403  # form login tanpa cookie CSRF
     login(client, USER, PASSWORD)
-    body = {"keputusan": "setuju", "oleh": "Rani", "alasan": "cocok"}
+    body = {"tindakan": "tunda", "oleh": "Rani", "alasan": "cocok"}
     for token in ("", "salah"):
         response = client.post("/kandidat/1/keputusan", data={**body, "csrf_token": token})
         assert response.status_code == 403

@@ -30,12 +30,13 @@ import time
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
-from urllib.parse import urlparse
+from urllib.parse import quote, unquote, urlparse
 
-from fastapi import HTTPException, Request
+from fastapi import HTTPException, Request, Response
 
 SESSION_COOKIE = "cvs_sesi"
 LOGIN_CSRF_COOKIE = "cvs_login_csrf"
+REVIEWER_COOKIE = "cvs_peninjau"  # nama peninjau terakhir; dihapus saat login dan logout
 SESSION_SECONDS = 8 * 3600
 MAX_FAILURES = 5
 LOCK_WINDOW = 15 * 60
@@ -187,3 +188,16 @@ def require_same_origin(request: Request) -> None:
         value = request.headers.get(header)
         if value == "null" or (value and urlparse(value).netloc != host):
             raise HTTPException(403, "permintaan dari situs lain ditolak")
+
+
+def remember_reviewer(response: Response, name: str) -> Response:
+    """Simpan nama peninjau terakhir untuk mengisi form berikutnya di sesi ini."""
+    if name.strip():
+        response.set_cookie(REVIEWER_COOKIE, quote(name.strip()[:80]), max_age=SESSION_SECONDS,
+                            httponly=True, samesite="strict", path="/")  # fmt: skip
+    return response
+
+
+def last_reviewer(request: Request) -> str:
+    """Nama peninjau terakhir di sesi ini ("" bila belum ada)."""
+    return unquote(request.cookies.get(REVIEWER_COOKIE, ""))[:80]

@@ -13,6 +13,7 @@ from fastapi.templating import Jinja2Templates
 from app.auth import (
     GENERIC_ERROR,
     LOGIN_CSRF_COOKIE,
+    REVIEWER_COOKIE,
     SESSION_COOKIE,
     SESSION_SECONDS,
     check_credentials,
@@ -75,6 +76,7 @@ async def login_submit(request: Request) -> Response:
     response = RedirectResponse(next_path, status_code=303)
     response.set_cookie(SESSION_COOKIE, value, max_age=SESSION_SECONDS, **COOKIE_FLAGS)
     response.delete_cookie(LOGIN_CSRF_COOKIE, path="/")
+    response.delete_cookie(REVIEWER_COOKIE, path="/")  # nama peninjau hanya untuk sesi ini
     return response
 
 
@@ -84,4 +86,5 @@ def logout() -> Response:
     """Hapus sesi; kembali ke halaman login."""
     response = RedirectResponse("/login", status_code=303)
     response.delete_cookie(SESSION_COOKIE, path="/")
+    response.delete_cookie(REVIEWER_COOKIE, path="/")
     return response

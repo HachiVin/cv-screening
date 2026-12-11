@@ -108,11 +108,12 @@ def test_detail_shows_sections_contacts_and_rejected_quote(app_client) -> None:
 def test_decision_requires_reason_and_reviewer(app_client) -> None:
     client, repo = app_client
     empty = client.post("/kandidat/1/keputusan",
-                        data={"keputusan": "setuju", "oleh": "Sari", "alasan": "   "})  # fmt: skip
+                        data={"tindakan": "tunda", "oleh": "Sari", "alasan": "   "})  # fmt: skip
     assert empty.status_code == 422 and "Alasan wajib diisi" in empty.text
-    change = {"keputusan": "ubah_kategori", "oleh": "Sari", "alasan": "x"}
-    no_category = client.post("/kandidat/1/keputusan", data=change)
-    assert no_category.status_code == 422 and "Pilih kategori baru" in no_category.text
+    no_choice = client.post("/kandidat/1/keputusan", data={"oleh": "Sari", "alasan": "x"})
+    assert no_choice.status_code == 422 and "Pilih keputusan" in no_choice.text
+    legacy = {"keputusan": "setuju", "oleh": "Sari", "alasan": "x"}  # kode lama bukan pilihan
+    assert client.post("/kandidat/1/keputusan", data=legacy).status_code == 422
     assert repo.decisions == []
 
 
@@ -121,12 +122,7 @@ def test_decision_is_saved_without_changing_system_score(app_client) -> None:
     before = repo.list_candidates()[0]
     response = client.post(
         "/kandidat/1/keputusan",
-        data={
-            "keputusan": "ubah_kategori",
-            "kategori_baru": "Shortlist",
-            "oleh": "Sari",
-            "alasan": "Portofolio kuat",
-        },  # fmt: skip
+        data={"tindakan": "wawancara", "oleh": "Sari", "alasan": "Portofolio kuat"},
         follow_redirects=False,
     )
     assert response.status_code == 303
@@ -135,13 +131,13 @@ def test_decision_is_saved_without_changing_system_score(app_client) -> None:
     after = repo.list_candidates()[0]
     assert (after["total"], after["kategori"]) == (before["total"], before["kategori"])
     html = client.get("/kandidat/1").text
-    assert "Portofolio kuat" in html and "Ubah kategori</strong> → Shortlist" in html
+    assert "Portofolio kuat" in html and "<strong>Lanjut ke wawancara</strong>" in html
 
 
 def test_csv_has_decision_and_name_but_no_contacts(app_client) -> None:
     client, _ = app_client
-    client.post("/kandidat/1/keputusan",
-                data={"keputusan": "tolak", "oleh": "Sari", "alasan": "Tidak cocok"})  # fmt: skip
+    body = {"tindakan": "tidak_lanjut", "oleh": "Sari", "alasan": "Tidak cocok"}
+    client.post("/kandidat/1/keputusan", data=body)
     response = client.get("/ekspor.csv")
     assert response.status_code == 200 and response.headers["content-type"].startswith("text/csv")
     text = response.content.decode("utf-8-sig")
@@ -240,7 +236,7 @@ def test_dashboard_requires_login(app_client, path: str) -> None:
 
 def test_post_decision_requires_login(app_client) -> None:
     client, repo = app_client
-    body = {"keputusan": "setuju", "oleh": "Rani", "alasan": "cocok"}
+    body = {"tindakan": "tunda", "oleh": "Rani", "alasan": "cocok"}
     response = TestClient(client.app).post("/kandidat/1/keputusan", data=body,
                                            follow_redirects=False)  # fmt: skip
     assert response.status_code == 303 and response.headers["location"].startswith("/login")
@@ -282,13 +278,13 @@ def test_dashboard_503_when_login_not_configured(user: str, password: str, secre
 )
 def test_cross_site_post_rejected(app_client, headers: dict) -> None:
     client, _ = app_client
-    body = {"keputusan": "setuju", "oleh": "Rani", "alasan": "cocok"}
+    body = {"tindakan": "tunda", "oleh": "Rani", "alasan": "cocok"}
     assert client.post("/kandidat/1/keputusan", data=body, headers=headers).status_code == 403
 
 
 def test_same_origin_post_allowed(app_client) -> None:
     client, _ = app_client
-    body = {"keputusan": "setuju", "oleh": "Rani", "alasan": "cocok"}
+    body = {"tindakan": "tunda", "oleh": "Rani", "alasan": "cocok"}
     headers = {"Origin": "http://testserver", "Referer": "http://testserver/kandidat/1"}
     response = client.post("/kandidat/1/keputusan", data=body, headers=headers,
                            follow_redirects=False)  # fmt: skip
@@ -379,7 +375,7 @@ def test_detail_layout_order_and_danger_zone(app_client) -> None:
     assert html.index('id="keputusan"') < html.index('<details class="tech" id="detail-teknis">')
     assert html.index('id="detail-teknis"') < html.index('class="danger-zone"')
     assert "style=" not in html and "<script>" not in html
-    for field in ("keputusan-pilih", "kategori_baru", "oleh", "alasan", "konfirmasi_id",
+    for field in ("keputusan-pilih", "oleh", "alasan", "konfirmasi_id",
                   "hapus-oleh", "hapus-alasan"):  # fmt: skip
         assert f'for="{field}"' in html and f'id="{field}"' in html
 
@@ -448,7 +444,7 @@ def test_tabs_need_action_default_and_decided(app_client) -> None:
     client, _ = app_client
     html = client.get("/").text
     assert 'aria-current="page">Perlu tindakan (1)<' in html and "/kandidat/1" in html
-    body = {"keputusan": "setuju", "oleh": "Rani", "alasan": "cocok"}
+    body = {"tindakan": "tunda", "oleh": "Rani", "alasan": "cocok"}
     client.post("/kandidat/1/keputusan", data=body)
     need = client.get("/").text
     assert 'data-href="/kandidat/1"' not in need and "Semua kandidat sudah diputuskan" in need
@@ -485,7 +481,7 @@ def test_next_in_queue_follows_need_action_order() -> None:
 
 def test_save_and_continue_redirects(app_client) -> None:
     client, _ = app_client
-    body = {"keputusan": "setuju", "oleh": "Rani", "alasan": "cocok", "lanjut": "1"}
+    body = {"tindakan": "tunda", "oleh": "Rani", "alasan": "cocok", "lanjut": "1"}
     response = client.post("/kandidat/1/keputusan", data=body, follow_redirects=False)
     assert response.status_code == 303 and response.headers["location"] == "/?selesai=1"
     html = client.get("/kandidat/1").text
@@ -504,3 +500,33 @@ def test_criteria_audit_login_use_hr_text(app_client) -> None:
     assert re.search(r'<td class="num">\d+%</td>', audit) and not re.search(r"\d\.\d%", audit)
     login = TestClient(client.app).get("/login").text
     assert "Masuk untuk meninjau hasil seleksi CV." in login and 'class="page-center"' in login
+
+
+def test_recruiter_actions_map_to_final_category_and_old_codes() -> None:
+    system = "Perlu ditinjau"
+    assert views.stored_decision("wawancara", system) == ("ubah_kategori", "Shortlist")
+    assert views.stored_decision("tidak_lanjut", system) == ("tolak", None)
+    assert views.stored_decision("tunda", system) == ("setuju", None)
+    assert views.stored_decision("wawancara", "Shortlist") == ("setuju", None)
+    old = [({"keputusan": "setuju", "kategori_baru": None}, "Lanjut ke wawancara"),
+           ({"keputusan": "tolak", "kategori_baru": None}, "Tidak dilanjutkan"),
+           ({"keputusan": "ubah_kategori", "kategori_baru": "Perlu ditinjau"},
+            "Tunda, perlu info tambahan")]  # fmt: skip
+    for decision, label in old:  # data lama tetap terbaca
+        assert views.decision_text(decision, "Shortlist") == label
+
+
+def test_decision_form_has_no_default_and_remembers_reviewer(app_client) -> None:
+    client, repo = app_client
+    form = client.get("/kandidat/1").text.split('id="keputusan"')[1]
+    assert '<option value="" selected>Pilih keputusan</option>' in form
+    assert 'id="oleh" name="oleh" value=""' in form
+    body = {"tindakan": "tunda", "oleh": "Sari Wulan", "alasan": "cek ijazah"}
+    saved = client.post("/kandidat/1/keputusan", data=body, follow_redirects=False)
+    assert saved.status_code == 303 and repo.decisions[-1]["keputusan"] == "setuju"
+    form = client.get("/kandidat/1").text.split('id="keputusan"')[1]
+    assert 'id="oleh" name="oleh" value="Sari Wulan"' in form
+    assert 'name="tindakan" required>\n            <option value="" selected>' in form
+    assert "Tunda, perlu info tambahan" in client.get("/?tab=semua").text
+    login(client, HR_USER, HR_PASSWORD)  # sesi baru: nama peninjau tidak terbawa
+    assert 'value="Sari Wulan"' not in client.get("/kandidat/1").text

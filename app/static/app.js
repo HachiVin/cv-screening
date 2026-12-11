@@ -6,12 +6,3 @@ document.addEventListener("click", (event) => {
   if (window.getSelection().toString()) return; // sedang memilih teks
   window.location.href = row.dataset.href;
 });
-
-// Form keputusan HR: "Kategori baru" hanya tampil untuk "Ubah kategori".
-const decision = document.getElementById("keputusan-pilih");
-const newCategory = document.getElementById("kategori-baru-wrap");
-if (decision && newCategory) {
-  const sync = () => { newCategory.hidden = decision.value !== "ubah_kategori"; };
-  decision.addEventListener("change", sync);
-  sync();
-}

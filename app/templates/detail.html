@@ -37,7 +37,7 @@
   </div>
   <div class="score-block">
     <span class="label">Keputusan HR</span>
-    <span>{% if kategori_akhir %}{{ status(kategori_akhir) }} <span class="small muted">{{ keputusan_teks.split(':')[0] }}</span>{% else %}<span class="muted">Belum ditinjau</span>{% endif %}</span>
+    <span>{% if kategori_akhir %}{{ status(keputusan_teks) }}{% else %}<span class="muted">Belum ditinjau</span>{% endif %}</span>
   </div>
   <div class="btn-row">
     <a class="btn btn-primary" href="#keputusan">Beri keputusan</a>
@@ -217,7 +217,7 @@
       {% if keputusan %}
       <ul class="flag-list">
         {% for d in keputusan | reverse %}
-        <li><span><strong>{{ decision_labels[d.keputusan] }}</strong>{% if d.kategori_baru %} → {{ d.kategori_baru }}{% endif %}<br>
+        <li><span><strong>{{ decision_text(d, skor.kategori) }}</strong><br>
           <span class="small">{{ d.alasan }}</span><br>
           <span class="small muted">{{ d.oleh }} · {{ to_wib(d.dibuat_pada) }} WIB</span></span></li>
         {% endfor %}
@@ -236,17 +236,11 @@
       <div class="form-stack">
         <div class="field">
           <label for="keputusan-pilih">Keputusan</label>
-          <select id="keputusan-pilih" name="keputusan" required>
-            {% for key, label in decision_labels.items() %}<option value="{{ key }}" {{ 'selected' if form.keputusan == key }}>{{ label }}{% if key == 'setuju' %} (kategori sistem: {{ skor.kategori }}){% endif %}{% if key == 'tolak' %} (kandidat tidak lolos){% endif %}</option>{% endfor %}
+          <select id="keputusan-pilih" name="tindakan" required>
+            <option value="" {{ 'selected' if not form.tindakan }}>Pilih keputusan</option>
+            {% for key, (label, _) in recruiter_actions.items() %}<option value="{{ key }}" {{ 'selected' if form.tindakan == key }}>{{ label }}</option>{% endfor %}
           </select>
-        </div>
-        <div class="field" id="kategori-baru-wrap">
-          <label for="kategori_baru">Kategori baru</label>
-          <select id="kategori_baru" name="kategori_baru">
-            <option value="">-</option>
-            {% for c in categories %}<option value="{{ c }}" {{ 'selected' if form.kategori_baru == c }}>{{ c }}</option>{% endfor %}
-          </select>
-          <span class="field-hint">Hanya untuk "Ubah kategori".</span>
+          <span class="field-hint">Kategori sistem: {{ skor.kategori }}.</span>
         </div>
         <div class="field">
           <label for="oleh">Nama peninjau</label>

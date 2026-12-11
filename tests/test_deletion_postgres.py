@@ -46,7 +46,7 @@ def pg():
         assert submit(client, make_pdf(CV))["status"] == "selesai"
         assert submit(client, make_pdf(CV + "\nKandidat kedua"))["status"] == "selesai"
         client.post("/kandidat/1/keputusan",
-                    data={"keputusan": "setuju", "oleh": "Sari", "alasan": "cocok"})  # fmt: skip
+                    data={"tindakan": "tunda", "oleh": "Sari", "alasan": "cocok"})  # fmt: skip
         yield client, repo
 
 

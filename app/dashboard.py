@@ -16,7 +16,7 @@ from fastapi.templating import Jinja2Templates
 
 from app import demo, hr, hr_detail, views
 from app.audit import audit_view
-from app.auth import require_csrf, require_same_origin
+from app.auth import last_reviewer, remember_reviewer, require_csrf, require_same_origin
 from screening.db import RUNNING
 from screening.deletion import delete_candidate_data
 from screening.scoring import SCORING_VERSION
@@ -27,6 +27,8 @@ templates.env.globals.update(
     flag_labels=views.FLAG_LABELS,
     categories=views.CATEGORIES,
     decision_labels=views.DECISION_LABELS,
+    recruiter_actions=views.RECRUITER_ACTIONS,
+    decision_text=views.decision_text,
     to_wib=views.to_wib,
 )
 templates.env.filters["nama"] = views.pretty_name
@@ -92,21 +94,22 @@ def detail(request: Request, kandidat_id: int):
 async def decide(request: Request, kandidat_id: int):
     """Simpan keputusan HR. Alasan dan nama peninjau wajib; skor sistem tidak berubah."""
     form = {k: str(v) for k, v in (await request.form()).items()}
-    decision, errors = views.validate_decision(form)
     repo = _repo(request)
     detail_data = repo.get_candidate(kandidat_id)
     if detail_data is None:
         raise HTTPException(404, "kandidat tidak ditemukan")
+    system = (detail_data["skor"] or {}).get("kategori")
+    decision, errors = views.validate_decision(form, system)
     if detail_data["skor"] is None:
         errors.append("Kandidat belum selesai diproses.")
     if errors:
         return _render_detail(request, kandidat_id, errors=errors, form=form, status_code=422)
     repo.add_decision(kandidat_id, decision)
+    target = f"/kandidat/{kandidat_id}#keputusan"
     if form.get("lanjut"):  # "Simpan & lanjut": urutan tab "Perlu tindakan"
         following = views.next_in_queue(repo.list_candidates(), kandidat_id)
         target = f"/kandidat/{following}" if following else "/?selesai=1"
-        return RedirectResponse(target, status_code=303)
-    return RedirectResponse(f"/kandidat/{kandidat_id}#keputusan", status_code=303)
+    return remember_reviewer(RedirectResponse(target, status_code=303), decision["oleh"])
 
 
 @router.post("/kandidat/{kandidat_id}/hapus",
@@ -115,6 +118,7 @@ async def delete(request: Request, kandidat_id: int):
     """Hapus data kandidat dari semua tabel, cache LLM, dan inbox; catat audit."""
     form = {k: str(v) for k, v in (await request.form()).items()}
     cleaned, errors = views.validate_deletion(kandidat_id, form)
+    reviewer = cleaned["oleh"]
     target = _repo(request).deletion_target(kandidat_id)
     if target is None:
         raise HTTPException(404, "kandidat tidak ditemukan")
@@ -126,7 +130,8 @@ async def delete(request: Request, kandidat_id: int):
     state = request.app.state.deps
     delete_candidate_data(state.repo, state.file_locations, kandidat_id,
                           cleaned["oleh"], cleaned["alasan"])  # fmt: skip
-    return RedirectResponse(f"/?dihapus={kandidat_id}", status_code=303)
+    return remember_reviewer(RedirectResponse(f"/?dihapus={kandidat_id}", status_code=303),
+                             reviewer)  # fmt: skip
 
 
 def _render_detail(request: Request, kandidat_id: int, errors: list[str] | None = None,
@@ -136,9 +141,11 @@ def _render_detail(request: Request, kandidat_id: int, errors: list[str] | None 
     detail_data = _repo(request).get_candidate(kandidat_id)
     if detail_data is None:
         raise HTTPException(404, "kandidat tidak ditemukan")
+    reviewer = last_reviewer(request)
     context = {**views.detail_view(detail_data), **hr_detail.detail_extras(detail_data),
-               "errors": errors or [], "form": form or {},
-               "hapus_errors": hapus_errors or [], "hapus_form": hapus_form or {}}  # fmt: skip
+               "errors": errors or [], "form": {"oleh": reviewer, **(form or {})},
+               "hapus_errors": hapus_errors or [],
+               "hapus_form": {"oleh": reviewer, **(hapus_form or {})}}  # fmt: skip
     if _demo(request):
         context = demo.anonymize_detail(context, detail_data)
     return templates.TemplateResponse(request, "detail.html", context, status_code=status_code)

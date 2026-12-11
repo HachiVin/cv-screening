@@ -39,7 +39,7 @@ def env(tmp_path: Path):
         login(client, *HR)
         assert submit(client, pdf)["status"] == "selesai"
         client.post("/kandidat/1/keputusan",
-                    data={"keputusan": "setuju", "oleh": "Sari", "alasan": "cocok"})  # fmt: skip
+                    data={"tindakan": "tunda", "oleh": "Sari", "alasan": "cocok"})  # fmt: skip
         yield client, repo, state, tmp_path
 
 

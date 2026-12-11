@@ -77,7 +77,7 @@
         <td class="num total">{{ k.total | skor }}</td>
         <td>{{ status(k.kategori) }}</td>
         <td>{% if k.konfirmasi.judul %}{{ k.konfirmasi.judul }}{% if k.konfirmasi.lainnya %} <span class="small muted">+{{ k.konfirmasi.lainnya }}</span>{% endif %}{% else %}—{% endif %}</td>
-        <td>{% if k.kategori_akhir %}{{ status(k.kategori_akhir) }} <span class="small muted">{{ k.keputusan_teks.split(':')[0] }}</span>{% else %}<span class="muted">Belum ditinjau</span>{% endif %}</td>
+        <td>{% if k.kategori_akhir %}{{ status(k.keputusan_teks) }}{% else %}<span class="muted">Belum ditinjau</span>{% endif %}</td>
       </tr>
     {% endfor %}
     </tbody>

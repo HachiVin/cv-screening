@@ -2,8 +2,10 @@
    yang artinya sama); selain itu label netral. #}
 {% macro status(text) -%}
 {%- set kind = {'Shortlist': 'shortlist', 'Lolos': 'shortlist', 'Terpenuhi': 'shortlist',
-                'Perlu ditinjau': 'review',
-                'Tidak lolos': 'reject', 'Gugur': 'reject', 'Tidak terpenuhi': 'reject'}.get(text, 'neutral') -%}
+                'Lanjut ke wawancara': 'shortlist',
+                'Perlu ditinjau': 'review', 'Tunda, perlu info tambahan': 'review',
+                'Tidak lolos': 'reject', 'Gugur': 'reject', 'Tidak terpenuhi': 'reject',
+                'Tidak dilanjutkan': 'reject'}.get(text, 'neutral') -%}
 <span class="status status-{{ kind }}">{{ text or '-' }}</span>
 {%- endmacro %}
 

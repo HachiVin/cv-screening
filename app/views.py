@@ -23,6 +23,14 @@ from screening.tool_evidence import ABSENT, EVIDENCE_LABELS
 WIB = timezone(timedelta(hours=7), "WIB")
 CATEGORIES = (SHORTLIST, CAT_REVIEW, REJECT)
 DECISION_LABELS = {"setuju": "Setujui", "tolak": "Tolak", "ubah_kategori": "Ubah kategori"}
+# Pilihan keputusan dalam bahasa recruiter -> kategori akhir. Disimpan tetap dengan kode
+# lama (setuju/tolak/ubah_kategori), jadi data lama dan audit tetap terbaca.
+RECRUITER_ACTIONS = {
+    "wawancara": ("Lanjut ke wawancara", SHORTLIST),
+    "tidak_lanjut": ("Tidak dilanjutkan", REJECT),
+    "tunda": ("Tunda, perlu info tambahan", CAT_REVIEW),
+}
+ACTION_BY_CATEGORY = {category: label for label, category in RECRUITER_ACTIONS.values()}
 COMPONENT_NAMES = {
     "pengalaman": "Pengalaman", "kompetensi": "Kompetensi",
     "tools": "Tools", "pendidikan": "Pendidikan",
@@ -97,12 +105,11 @@ def final_category(decision: dict | None, system_category: str | None) -> str | 
 
 
 def decision_text(decision: dict | None, system_category: str | None) -> str:
-    """Ringkasan keputusan HR untuk tabel."""
+    """Keputusan HR dalam bahasa recruiter, dari kategori akhirnya (data lama ikut)."""
     if not decision:
         return "Belum ditinjau"
     final = final_category(decision, system_category)
-    verb = {"setuju": "Disetujui", "tolak": "Ditolak", "ubah_kategori": "Diubah"}
-    return f"{verb[decision['keputusan']]}: {final}"
+    return ACTION_BY_CATEGORY.get(final or "", final or "Belum ditinjau")
 
 
 # ---------------------------------------------------------------- daftar
@@ -291,22 +298,29 @@ def competency_rows(competencies: list[dict], criteria) -> list[dict]:
 # ---------------------------------------------------------------- keputusan HR
 
 
-def validate_decision(form: dict[str, str]) -> tuple[dict, list[str]]:
-    """Bersihkan isian keputusan HR; kembalikan (keputusan, daftar kesalahan)."""
-    decision = {
-        "keputusan": (form.get("keputusan") or "").strip(),
-        "kategori_baru": (form.get("kategori_baru") or "").strip() or None,
-        "oleh": (form.get("oleh") or "").strip(),
-        "alasan": (form.get("alasan") or "").strip(),
-    }
+def stored_decision(action: str, system_category: str | None) -> tuple[str, str | None]:
+    """Pilihan recruiter -> (kode keputusan, kategori_baru) yang disimpan."""
+    final = RECRUITER_ACTIONS[action][1]
+    if final == system_category:
+        return "setuju", None
+    if final == REJECT:
+        return "tolak", None
+    return "ubah_kategori", final
+
+
+def validate_decision(form: dict[str, str],
+                      system_category: str | None) -> tuple[dict, list[str]]:  # fmt: skip
+    """Bersihkan isian keputusan HR; kembalikan (keputusan, daftar kesalahan).
+    Tidak ada pilihan bawaan: HR wajib memilih salah satu tindakan."""
+    action = (form.get("tindakan") or "").strip()
+    decision = {"keputusan": "", "kategori_baru": None,
+                "oleh": (form.get("oleh") or "").strip()[:80],
+                "alasan": (form.get("alasan") or "").strip()}  # fmt: skip
     errors = []
-    if decision["keputusan"] not in DECISION_LABELS:
-        errors.append("Pilih keputusan: setujui, tolak, atau ubah kategori.")
-    if decision["keputusan"] == "ubah_kategori":
-        if decision["kategori_baru"] not in CATEGORIES:
-            errors.append("Pilih kategori baru.")
+    if action in RECRUITER_ACTIONS:
+        decision["keputusan"], decision["kategori_baru"] = stored_decision(action, system_category)
     else:
-        decision["kategori_baru"] = None
+        errors.append("Pilih keputusan: Lanjut ke wawancara, Tidak dilanjutkan, atau Tunda.")
     if not decision["oleh"]:
         errors.append("Nama peninjau wajib diisi.")
     if not decision["alasan"]:
