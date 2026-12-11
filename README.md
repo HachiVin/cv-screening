@@ -284,6 +284,19 @@ MSYS_NO_PATHCONV=1 docker compose run --rm --no-deps -T \
     TEST_DATABASE_URL="${DATABASE_URL%/*}/cv_screening_test" python -m pytest -q tests'
 ```
 
+**Load test antrean** (LLM tiruan, CV rekaan, database UJI `cv_screening_test`,
+tanpa token Groq): 50 CV dengan 1, 2, dan 4 worker, (a) tanpa batas kuota dan (b)
+dengan kuota setara Groq gratis. Hasil dan kesimpulan di `evaluasi/load_test.json`
+dan PRD 8. Dijalankan di container app (perlu Postgres dan embedding e5):
+
+```bash
+W="$(pwd -W)"   # Git Bash; di Linux/macOS: W="$(pwd)"
+MSYS_NO_PATHCONV=1 docker compose run --rm --no-deps -T \
+  -e DINGTALK_WEBHOOK_URL= -e DINGTALK_SECRET= -e LLM_CACHE_DIR= \
+  -v "$W/evaluasi:/app/evaluasi" app sh -c 'pip install -q httpx && \
+    TEST_DATABASE_URL="${DATABASE_URL%/*}/cv_screening_test" python -m screening.loadtest'
+```
+
 **Uji end-to-end lewat API.** App harus berjalan. Perintah ini membaca
 `INGEST_API_KEY` dari `.env` tanpa mencetaknya.
 
@@ -328,7 +341,8 @@ karena berisi data pribadi dan dokumen internal.
 screening/          pipeline: pdf_reader, docx_reader, pii, extract, assess, experience,
                     scoring, tool_evidence, interview, embed, notify, deletion, pipeline, db, config,
                     language (deteksi bahasa CV), e2e, stability, results_export,
-                    language_bias (uji bias bahasa, hasil di evaluasi/uji_bahasa.json)
+                    language_bias (uji bias bahasa, hasil di evaluasi/uji_bahasa.json),
+                    rate_limit (pengatur laju Groq), loadtest (evaluasi/load_test.json)
 app/                FastAPI: main (/ingest, /kandidat/{id}/status, /retensi/jalankan),
                     worker (antrean), inbox (/inbox/pindah),
                     auth (login), dashboard, views, audit (/audit)

@@ -76,16 +76,25 @@ dan nama file), kandidat berstatus `antre`, dan jawabannya 202 + id kandidat.
 - Format berkas yang rusak (mis. PDF korup) baru ketahuan di worker: CV gagal dan HR
   dinotifikasi.
 
-Pengatur laju bersama (sejak batch E). Semua worker memakai satu pengatur laju dengan
-jendela 60 detik untuk token (`GROQ_TPM`, bawaan 8000) dan permintaan (`GROQ_RPM`,
-bawaan 30).
+Pengatur laju bersama (sejak batch E). Semua worker memakai satu pengatur laju berupa
+ember token (token bucket) untuk token (`GROQ_TPM`, bawaan 8000) dan permintaan
+(`GROQ_RPM`, bawaan 30): ember penuh berisi batas per menit dan terisi ulang terus,
+TPM/60 token per detik.
 - Sumber angka bawaan: tabel batas `openai/gpt-oss-20b` di
   console.groq.com/docs/rate-limits (30 RPM, 8K TPM, 1K RPD, 200K TPD; dibaca
   2026-12-11). Angka ini cocok dengan yang terukur di EVALUASI 5: panggilan 3–5 ribu
   token kena 429 setelah sekitar dua panggilan per menit. Batas sebenarnya per
   organisasi ada di pengaturan akun Groq; ubah `.env` bila berbeda.
+- Model ember, bukan jendela geser 60 detik: jeda 429 yang terukur (21–31 detik
+  setelah panggilan ±4.500 token) cocok dengan isi ulang kontinu, sedangkan jendela
+  60 detik hanya memuat satu panggilan sebesar itu per menit dan memotong throughput
+  setengahnya (terukur di load test, bagian 8).
 - Sebelum memanggil Groq, worker memesan perkiraan token (panjang prompt / 3,5 +
-  2.500 token jawaban); setelah jawaban datang, perkiraan diganti token sebenarnya.
+  2.500 token jawaban), dikoreksi rasio token sebenarnya/perkiraan dari jawaban
+  sebelumnya, ditambah 15%. Tanpa kelebihan 15%, perkiraan yang sedikit kurang
+  membuat app mengirim tepat saat kuota Groq belum cukup, lalu 429 mengulang
+  seluruh CV (load test: 20 kali antre ulang untuk 6 CV). Setelah jawaban datang,
+  selisih pesanan dan token sebenarnya dikembalikan ke ember.
 - Bila Groq tetap menjawab 429, semua worker berhenti memanggil sampai Retry-After
   lewat, dan CV itu dikembalikan ke antrean (tidak ditunggu di dalam worker). Jeda
   pengatur laju yang melewati batas waktu CV juga mengembalikan CV ke antrean.
@@ -305,6 +314,28 @@ Pertanyaan tidak mengubah skor atau kategori.
   5.3) dari cache assess-v4 yang sama; `hasil_v2_2.json` = v2.2 (coba ulang
   kutipan, 5.2), jawaban penilaian dari cache yang sama, hanya item yang gagal
   memanggil LLM.
+
+- Load test antrean (batch E4, `evaluasi/load_test.json`, `python -m
+  screening.loadtest`): 50 CV rekaan, LLM tiruan dengan latensi dan token terukur
+  dari panggilan Groq sungguhan, database uji. Hasil:
+
+  | Skenario | Worker | CV/menit | p50 | p95 | Non-LLM per CV |
+  |---|---|---|---|---|---|
+  | (a) tanpa kuota | 1 | 7,5 | 200 dtk | 383 dtk | 0,20 dtk |
+  | (a) tanpa kuota | 2 | 14,8 | 106 dtk | 194 dtk | 0,27 dtk |
+  | (a) tanpa kuota | 4 | 27,4 | 59 dtk | 100 dtk | 0,48 dtk |
+  | (b) 8K TPM / 30 RPM | 1 | 0,91 | 27 mnt | 52 mnt | 0,19 dtk |
+  | (b) 8K TPM / 30 RPM | 2 | 0,91 | 27 mnt | 52 mnt | 0,21 dtk |
+  | (b) 8K TPM / 30 RPM | 4 | 0,91 | 27 mnt | 52 mnt | 0,22 dtk |
+
+  Latensi = dari CV dikirim sampai selesai; 50 CV dikirim sekaligus, jadi sebagian
+  besar adalah waktu antre. Kesimpulan: dengan Groq gratis, bottleneck-nya kuota
+  token (±8.860 token per CV → maksimal 0,90 CV/menit, sudah tercapai dengan 1
+  worker); worker tambahan tidak membantu. Tanpa kuota, bottleneck-nya latensi LLM
+  dan throughput naik hampir linier dengan worker. Waktu non-LLM (hampir seluruhnya
+  embedding e5) di bawah 7% waktu LLM. Tidak ada CV gagal atau diproses ganda.
+  Batas uji: latensi LLM tiruan tetap (Groq bisa melambat saat paralel), CV rekaan
+  satu halaman tanpa OCR.
 
 ## 9. Keterbatasan yang diketahui
 
